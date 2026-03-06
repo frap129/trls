@@ -56,6 +56,42 @@ fn test_non_interactive_with_build_command() {
         .stderr(predicate::str::contains("Missing required containerfiles"));
 }
 
+/// Test that non-interactive non-root execution warns and skips the root prompt.
+#[test]
+fn test_non_interactive_non_root_build_builder_skips_prompt_and_warns() {
+    let temp_dir = TempDir::new().unwrap();
+    let missing_config_path = temp_dir.path().join("missing-config.toml");
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+
+    let output = cmd
+        .arg("--non-interactive")
+        .arg("--config-path")
+        .arg(&missing_config_path)
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--builder-stages")
+        .arg("base")
+        .arg("build-builder")
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Running as non-root (non-interactive mode, continuing)"),
+        "expected non-interactive non-root warning, got stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Do you want to continue? [y/N]"),
+        "expected root prompt to be suppressed, got stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("Missing required containerfiles"),
+        "expected command to continue past root check and fail on missing containerfiles, got stderr: {stderr}"
+    );
+}
+
 /// Test that --non-interactive flag works with run command.
 #[test]
 fn test_non_interactive_with_run_command() {
@@ -360,4 +396,100 @@ fn test_extra_mounts() {
     cmd.assert()
         .failure()
         .stderr(predicate::str::contains("Missing required containerfiles"));
+}
+
+// ============================================================================
+// CLEAN-01/CLEAN-02 Integration Tests: --dry-run flag and non-interactive clean
+// ============================================================================
+
+/// Test that --dry-run flag is accepted by the clean subcommand.
+#[test]
+fn test_clean_dry_run_flag_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("clean")
+        .arg("--dry-run");
+
+    // The command should execute without clap rejecting the flag.
+    // It may fail due to missing podman, but the key assertion is
+    // that --dry-run is accepted as a valid flag on the Clean subcommand.
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain "unexpected argument" or clap error about --dry-run
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --dry-run to be accepted, got: {stderr_str}"
+    );
+}
+
+/// Test that --dry-run and --non-interactive work together.
+#[test]
+fn test_clean_dry_run_with_non_interactive() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    // --non-interactive and --skip-root-check are root CLI flags (before subcommand)
+    // --dry-run is a Clean subcommand flag (after subcommand)
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("clean")
+        .arg("--dry-run");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // All flags should be accepted together
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected all flags to be accepted together, got: {stderr_str}"
+    );
+
+    // Process should complete (not hang)
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code"
+    );
+}
+
+/// Test that `trls clean --help` shows --dry-run in the help output.
+#[test]
+fn test_clean_help_shows_dry_run() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("clean").arg("--help");
+
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--dry-run"));
+}
+
+/// Test that non-interactive clean does not hang waiting for input.
+#[test]
+fn test_clean_non_interactive_does_not_hang() {
+    use std::time::Duration;
+
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("clean");
+
+    // Use timeout to verify the process completes without hanging
+    // If it hangs waiting for stdin, this would time out
+    let output = cmd
+        .timeout(Duration::from_secs(10))
+        .output()
+        .expect("Process should complete within timeout");
+
+    // The process should complete (exit with some code, not hang)
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code, not hang"
+    );
 }
