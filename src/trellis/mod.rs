@@ -54,6 +54,17 @@ impl UserInteraction for RealUserInteraction {
     }
 }
 
+/// Non-interactive implementation of UserInteraction that always returns true.
+///
+/// Used when `--non-interactive` flag is set to suppress all stdin prompts.
+pub struct NonInteractiveUserInteraction;
+
+impl UserInteraction for NonInteractiveUserInteraction {
+    fn prompt_yes_no(&self, _message: &str) -> Result<bool> {
+        Ok(true) // Always proceed in non-interactive mode
+    }
+}
+
 pub mod builder;
 pub mod cleaner;
 pub mod common;
@@ -110,7 +121,11 @@ impl TrellisApp {
     }
 
     pub fn run(&self) -> Result<()> {
-        let user_interaction = Arc::new(RealUserInteraction);
+        let user_interaction: Arc<dyn UserInteraction> = if self.config.non_interactive {
+            Arc::new(NonInteractiveUserInteraction)
+        } else {
+            Arc::new(RealUserInteraction)
+        };
         self.run_with_user_interaction(user_interaction)
     }
 

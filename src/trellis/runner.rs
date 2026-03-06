@@ -88,11 +88,17 @@ impl<'a> ContainerRunner<'a> {
     pub fn run_container(&self, container_tag: &str, args: &[String]) -> Result<()> {
         self.validate_container_exists(container_tag)?;
 
-        let run_args = PodmanRunCommandBuilder::new()
+        let mut builder = PodmanRunCommandBuilder::new()
             .network_host()
             .add_capability(ContainerCapability::All)
-            .remove_on_exit()
-            .interactive()
+            .remove_on_exit();
+
+        // Only add interactive flag (-it) when not in non-interactive mode
+        if !self.config.non_interactive {
+            builder = builder.interactive();
+        }
+
+        let run_args = builder
             .image(&format!("{}{container_tag}", containers::LOCALHOST_PREFIX))
             .args(args)
             .run_args();

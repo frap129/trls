@@ -83,7 +83,10 @@ fn main() -> Result<()> {
     match is_running_as_root(cli.skip_root_check) {
         Ok(true) => {} // Running as root, continue normally
         Ok(false) => {
-            if !prompt_continue_as_non_root()? {
+            if cli.non_interactive {
+                // Non-interactive mode: continue without prompting
+                messager.warning("Running as non-root (non-interactive mode, continuing)");
+            } else if !prompt_continue_as_non_root()? {
                 messager.error("Aborted by user");
                 process::exit(1);
             }
