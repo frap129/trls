@@ -6,7 +6,7 @@ use tempfile::TempDir;
 use common::mocks::create_default_user_interaction;
 use trellis::{
     cli::{Cli, Commands},
-    config::{Config, TrellisConfig},
+    config::{merger::merge_optional_string, Config, TrellisConfig},
     trellis::{
         builder::{BuildType, ContainerBuilder},
         discovery::ContainerfileDiscovery,
@@ -542,4 +542,266 @@ fn test_rootfs_base_with_custom_images() {
             "Failed for base image: {base_image_value}"
         );
     }
+}
+
+// ============================================================================
+// OPS-01 Verification Tests: Config Override Behavior
+// These tests verify the three-tier precedence: CLI > Config File > Default
+// ============================================================================
+
+/// Test that explicit CLI value (even when equal to default) overrides config file value.
+/// This is the core fix for OPS-01.
+#[test]
+fn test_cli_explicit_default_overrides_config_file() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create a config file with rootfs_base = "ubuntu:22.04"
+    let config_path = temp_dir.path().join("trellis.toml");
+    let config_content = r#"
+[build]
+rootfs_base = "ubuntu:22.04"
+
+[environment]
+"#;
+    fs::write(&config_path, config_content).unwrap();
+
+    // Construct Cli with rootfs_base = Some("scratch") (the default value, but explicitly set)
+    let cli = Cli {
+        command: Commands::Build,
+        builder_tag: Some("test-builder".to_string()),
+        podman_build_cache: None,
+        auto_clean: false,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: Some(temp_dir.path().to_path_buf()),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        rootfs_stages: vec![],
+        rootfs_base: Some("scratch".to_string()), // Explicitly set to default value
+        rootfs_tag: Some("test-rootfs".to_string()),
+        builder_stages: vec![],
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: false,
+        non_interactive: false,
+    };
+
+    let config = TrellisConfig::new(cli).unwrap();
+
+    // CLI wins even when the value equals the default
+    assert_eq!(
+        config.rootfs_base, "scratch",
+        "CLI explicit 'scratch' should override config file 'ubuntu:22.04'"
+    );
+}
+
+/// Test that absent CLI value falls through to config file value.
+#[test]
+fn test_cli_absent_falls_through_to_config_file() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create a config file with rootfs_base = "ubuntu:22.04"
+    let config_path = temp_dir.path().join("trellis.toml");
+    let config_content = r#"
+[build]
+rootfs_base = "ubuntu:22.04"
+
+[environment]
+"#;
+    fs::write(&config_path, config_content).unwrap();
+
+    // Construct Cli with rootfs_base = None (absent)
+    let cli = Cli {
+        command: Commands::Build,
+        builder_tag: Some("test-builder".to_string()),
+        podman_build_cache: None,
+        auto_clean: false,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: Some(temp_dir.path().to_path_buf()),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        rootfs_stages: vec![],
+        rootfs_base: None, // Absent - should fall through to config file
+        rootfs_tag: Some("test-rootfs".to_string()),
+        builder_stages: vec![],
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: false,
+        non_interactive: false,
+    };
+
+    let config = TrellisConfig::new(cli).unwrap();
+
+    // Config file wins when CLI is absent
+    assert_eq!(
+        config.rootfs_base, "ubuntu:22.04",
+        "Config file value should be used when CLI is absent"
+    );
+}
+
+/// Test that both absent CLI and config file falls through to default.
+#[test]
+fn test_both_absent_falls_through_to_default() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create an empty config file (no rootfs_base specified)
+    let config_path = temp_dir.path().join("trellis.toml");
+    let config_content = r#"
+[build]
+# rootfs_base is not specified
+
+[environment]
+"#;
+    fs::write(&config_path, config_content).unwrap();
+
+    // Construct Cli with rootfs_base = None (absent)
+    let cli = Cli {
+        command: Commands::Build,
+        builder_tag: Some("test-builder".to_string()),
+        podman_build_cache: None,
+        auto_clean: false,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: Some(temp_dir.path().to_path_buf()),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        rootfs_stages: vec![],
+        rootfs_base: None, // Absent
+        rootfs_tag: Some("test-rootfs".to_string()),
+        builder_stages: vec![],
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: false,
+        non_interactive: false,
+    };
+
+    let config = TrellisConfig::new(cli).unwrap();
+
+    // Default "scratch" wins when both CLI and config file are absent
+    assert_eq!(
+        config.rootfs_base, "scratch",
+        "Default 'scratch' should be used when both CLI and config file are absent"
+    );
+}
+
+/// Test explicit default override for builder_tag (same pattern as rootfs_base).
+#[test]
+fn test_explicit_default_override_for_builder_tag() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create a config file with builder_tag = "custom-builder"
+    let config_path = temp_dir.path().join("trellis.toml");
+    let config_content = r#"
+[build]
+builder_tag = "custom-builder"
+
+[environment]
+"#;
+    fs::write(&config_path, config_content).unwrap();
+
+    // Construct Cli with builder_tag = Some("trellis-builder") (the default value)
+    let cli = Cli {
+        command: Commands::Build,
+        builder_tag: Some("trellis-builder".to_string()), // Explicitly set to default
+        podman_build_cache: None,
+        auto_clean: false,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: Some(temp_dir.path().to_path_buf()),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        rootfs_stages: vec![],
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
+        builder_stages: vec![],
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: false,
+        non_interactive: false,
+    };
+
+    let config = TrellisConfig::new(cli).unwrap();
+
+    // CLI wins even when the value equals the default
+    assert_eq!(
+        config.builder_tag, "trellis-builder",
+        "CLI explicit 'trellis-builder' should override config file 'custom-builder'"
+    );
+}
+
+/// Test explicit default override for rootfs_tag (same pattern as rootfs_base).
+#[test]
+fn test_explicit_default_override_for_rootfs_tag() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create a config file with rootfs_tag = "custom-rootfs"
+    let config_path = temp_dir.path().join("trellis.toml");
+    let config_content = r#"
+[build]
+rootfs_tag = "custom-rootfs"
+
+[environment]
+"#;
+    fs::write(&config_path, config_content).unwrap();
+
+    // Construct Cli with rootfs_tag = Some("trellis-rootfs") (the default value)
+    let cli = Cli {
+        command: Commands::Build,
+        builder_tag: Some("test-builder".to_string()),
+        podman_build_cache: None,
+        auto_clean: false,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: Some(temp_dir.path().to_path_buf()),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        rootfs_stages: vec![],
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("trellis-rootfs".to_string()), // Explicitly set to default
+        builder_stages: vec![],
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: false,
+        non_interactive: false,
+    };
+
+    let config = TrellisConfig::new(cli).unwrap();
+
+    // CLI wins even when the value equals the default
+    assert_eq!(
+        config.rootfs_tag, "trellis-rootfs",
+        "CLI explicit 'trellis-rootfs' should override config file 'custom-rootfs'"
+    );
+}
+
+/// Test the merge_optional_string function directly for presence detection.
+#[test]
+fn test_merger_option_string_presence_detection() {
+    // CLI value wins (presence-based)
+    let result = merge_optional_string(
+        Some("scratch".to_string()),
+        Some("ubuntu".to_string()),
+        "scratch".to_string(),
+    );
+    assert_eq!(result, "scratch", "CLI should win when present");
+
+    // File value wins when CLI is None
+    let result = merge_optional_string(None, Some("ubuntu".to_string()), "scratch".to_string());
+    assert_eq!(result, "ubuntu", "File should win when CLI is absent");
+
+    // Default wins when both are None
+    let result = merge_optional_string(None, None, "scratch".to_string());
+    assert_eq!(result, "scratch", "Default should win when both are absent");
+
+    // CLI value wins even when equal to default (this is the key OPS-01 fix)
+    let result = merge_optional_string(
+        Some("default-value".to_string()),
+        Some("file-value".to_string()),
+        "default-value".to_string(),
+    );
+    assert_eq!(
+        result, "default-value",
+        "CLI should win even when its value equals the default"
+    );
 }
