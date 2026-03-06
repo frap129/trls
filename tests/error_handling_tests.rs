@@ -69,8 +69,21 @@ fn test_cleaner_with_malformed_image_output() {
     let config = create_error_test_config(&temp_dir);
 
     let mut mock = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+
     mock.expect_podman_images()
-        .returning(|_| Ok(create_success_output("malformed\nimage\nlist")));
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                // First query (labeled) - empty
+                Ok(create_success_output(""))
+            } else {
+                // Second query (all) - malformed output
+                Ok(create_success_output("malformed\nimage\nlist"))
+            }
+        });
 
     let executor = Arc::new(mock);
     let cleaner = ImageCleaner::new(&config, executor);

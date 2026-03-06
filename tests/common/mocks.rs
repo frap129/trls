@@ -20,6 +20,7 @@ pub struct MockImageInfo {
     pub tag: String,
     pub created: String,
     pub size: String,
+    pub size_bytes: u64,
 }
 
 impl MockImageInfo {
@@ -30,8 +31,52 @@ impl MockImageInfo {
             tag: tag.to_string(),
             created: "2024-01-01T00:00:00Z".to_string(),
             size: "100MB".to_string(),
+            size_bytes: 104857600, // 100 MiB default
         }
     }
+
+    pub fn with_size(mut self, size_bytes: u64) -> Self {
+        self.size_bytes = size_bytes;
+        self
+    }
+
+    /// Add the io.trellis.managed=true label (used for testing labeled images).
+    #[allow(dead_code)] // Available for future tests
+    pub fn with_label(self) -> MockImageInfoLabeled {
+        MockImageInfoLabeled { inner: self }
+    }
+}
+
+/// A MockImageInfo that is marked as having the Trellis label.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // Available for future tests
+pub struct MockImageInfoLabeled {
+    pub inner: MockImageInfo,
+}
+
+/// Format images output in pipe-delimited format for the new cleaner API.
+/// Format: "repository:tag|size_bytes"
+pub fn format_images_output_with_size(images: &[MockImageInfo]) -> String {
+    images
+        .iter()
+        .map(|img| format!("{}:{}|{}", img.repository, img.tag, img.size_bytes))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Format labeled images output (subset that would be returned by --filter label=).
+#[allow(dead_code)] // Available for future tests
+pub fn format_labeled_images_output(images: &[MockImageInfoLabeled]) -> String {
+    images
+        .iter()
+        .map(|img| {
+            format!(
+                "{}:{}|{}",
+                img.inner.repository, img.inner.tag, img.inner.size_bytes
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // Traits and types are already re-exported above
@@ -563,6 +608,13 @@ mod tests {
         assert_eq!(image.id, "abc123");
         assert_eq!(image.repository, "localhost/test");
         assert_eq!(image.tag, "latest");
+        assert_eq!(image.size_bytes, 104857600); // 100 MiB default
+    }
+
+    #[test]
+    fn test_mock_image_info_with_size() {
+        let image = MockImageInfo::new("abc123", "localhost/test", "latest").with_size(500_000_000);
+        assert_eq!(image.size_bytes, 500_000_000);
     }
 
     #[test]
@@ -589,6 +641,17 @@ mod tests {
         assert!(output.contains("REPOSITORY"));
         assert!(output.contains("localhost/test"));
         assert!(output.contains("localhost/other"));
+    }
+
+    #[test]
+    fn test_images_output_with_size_formatting() {
+        let images = vec![
+            MockImageInfo::new("abc123", "localhost/test", "latest").with_size(1000000),
+            MockImageInfo::new("def456", "localhost/other", "v1.0").with_size(2000000),
+        ];
+        let output = format_images_output_with_size(&images);
+        assert!(output.contains("localhost/test:latest|1000000"));
+        assert!(output.contains("localhost/other:v1.0|2000000"));
     }
 
     #[test]
