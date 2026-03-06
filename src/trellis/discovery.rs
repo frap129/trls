@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 use lru::LruCache;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -323,6 +323,9 @@ impl<'a> ContainerfileDiscovery<'a> {
             .into_iter()
             .collect();
 
+        // First, check for duplicate stage definitions (OPS-04)
+        self.validate_no_duplicate_stages(&containerfile_names)?;
+
         // Use batch discovery for efficiency
         let found_files = self.find_multiple_containerfiles(&containerfile_names)?;
 
@@ -346,5 +349,113 @@ impl<'a> ContainerfileDiscovery<'a> {
         }
 
         Ok(())
+    }
+
+    /// Collects ALL matching Containerfiles for each requested group without early termination.
+    ///
+    /// Unlike `find_multiple_containerfiles()` which is optimized for builds and picks
+    /// the deepest match, this method collects every match for validation purposes.
+    ///
+    /// # Arguments
+    ///
+    /// * `groups` - Group names to search for
+    ///
+    /// # Returns
+    ///
+    /// A HashMap mapping group names to all discovered paths for that group.
+    fn find_all_matches_for_groups(
+        &self,
+        groups: &[String],
+    ) -> Result<HashMap<String, Vec<PathBuf>>> {
+        if groups.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut matches: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        let group_set: HashSet<&String> = groups.iter().collect();
+
+        // Use walkdir for directory traversal without early termination
+        let walker = WalkDir::new(&self.config.stages_dir)
+            .max_depth(patterns::MAX_SEARCH_DEPTH)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|entry| match entry {
+                Ok(entry) => Some(entry),
+                Err(err) => {
+                    self.warning(&format!("Error accessing directory: {err}"));
+                    None
+                }
+            });
+
+        for entry in walker {
+            if entry.file_type().is_file() {
+                if let Some(filename) = entry.file_name().to_str() {
+                    if let Some(group) = self.extract_group_from_filename(filename) {
+                        if group_set.contains(&group) {
+                            matches
+                                .entry(group)
+                                .or_default()
+                                .push(entry.path().to_path_buf());
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(matches)
+    }
+
+    /// Validates that no requested stage has multiple Containerfile definitions.
+    ///
+    /// This method detects ambiguous stage definitions where multiple Containerfiles
+    /// exist for the same stage name (e.g., both `stages/Containerfile.base` and
+    /// `stages/base/Containerfile.base`). When duplicates are found, it returns
+    /// an error listing all conflicting file paths for each ambiguous stage.
+    ///
+    /// # Arguments
+    ///
+    /// * `requested_stages` - List of stage/group names to check for duplicates
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any requested stage has multiple Containerfile definitions.
+    /// The error message includes all conflicting paths for each ambiguous stage.
+    pub fn validate_no_duplicate_stages(&self, requested_stages: &[String]) -> Result<()> {
+        if requested_stages.is_empty() {
+            return Ok(());
+        }
+
+        let all_matches = self.find_all_matches_for_groups(requested_stages)?;
+
+        // Use BTreeMap for deterministic ordering in error messages
+        let mut ambiguous_stages: BTreeMap<&String, &Vec<PathBuf>> = BTreeMap::new();
+
+        for (group, paths) in &all_matches {
+            if paths.len() > 1 {
+                ambiguous_stages.insert(group, paths);
+            }
+        }
+
+        if ambiguous_stages.is_empty() {
+            return Ok(());
+        }
+
+        // Build error message with all ambiguous stages and their conflicting paths
+        let mut error_parts = Vec::new();
+        for (stage, paths) in &ambiguous_stages {
+            let mut sorted_paths: Vec<_> = paths.iter().collect();
+            sorted_paths.sort();
+            let path_list: Vec<String> = sorted_paths
+                .iter()
+                .map(|p| format!("  - {}", p.display()))
+                .collect();
+            error_parts.push(format!(
+                "Ambiguous stage definition for '{}': found multiple Containerfiles:\n{}",
+                stage,
+                path_list.join("\n")
+            ));
+        }
+
+        Err(anyhow!("{}", error_parts.join("\n\n")))
     }
 }
