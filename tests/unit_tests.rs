@@ -18,7 +18,7 @@ use trellis::{
 fn create_test_cli() -> Cli {
     Cli {
         command: Commands::Build,
-        builder_tag: "test-builder".to_string(),
+        builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -27,12 +27,13 @@ fn create_test_cli() -> Cli {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec![],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec![],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     }
 }
 
@@ -52,6 +53,7 @@ fn create_test_config(temp_dir: &TempDir) -> TrellisConfig {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     }
 }
 
@@ -84,7 +86,7 @@ fn test_rootfs_base_default_value() {
 fn test_rootfs_base_cli_override() {
     let temp_dir = TempDir::new().unwrap();
     let mut cli = create_test_cli();
-    cli.rootfs_base = "alpine:latest".to_string();
+    cli.rootfs_base = Some("alpine:latest".to_string());
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let config = TrellisConfig::new(cli).unwrap();
@@ -201,7 +203,7 @@ rootfs_base = "ubuntu:20.04"
     // CLI should override this value
     let temp_dir2 = TempDir::new().unwrap();
     let mut cli = create_test_cli();
-    cli.rootfs_base = "alpine:edge".to_string();
+    cli.rootfs_base = Some("alpine:edge".to_string());
     cli.stages_dir = Some(temp_dir2.path().to_path_buf());
 
     let trellis_config = TrellisConfig::new(cli).unwrap();
@@ -320,7 +322,7 @@ fn test_trellis_app_creation() {
     let temp_dir = TempDir::new().unwrap();
     let cli = Cli {
         command: Commands::Build,
-        builder_tag: "test-builder".to_string(),
+        builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -329,12 +331,13 @@ fn test_trellis_app_creation() {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec![],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     };
 
     let app = TrellisApp::new(cli);
@@ -348,7 +351,7 @@ fn test_auto_clean_config() {
     // Test CLI override of auto-clean
     let cli = Cli {
         command: Commands::Build,
-        builder_tag: "test-builder".to_string(),
+        builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: true,
         pacman_cache: None,
@@ -357,12 +360,13 @@ fn test_auto_clean_config() {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec![],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     };
 
     let config = TrellisConfig::new(cli).unwrap();
@@ -423,6 +427,7 @@ fn test_rootfs_base_functionality_first_stage() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -455,6 +460,7 @@ fn test_rootfs_base_functionality_subsequent_stages() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -486,6 +492,7 @@ fn test_rootfs_base_with_default_scratch() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -524,6 +531,7 @@ fn test_rootfs_base_with_custom_images() {
             rootfs_tag: "test-rootfs".to_string(),
             hooks_dir: None,
             quiet: false,
+            non_interactive: false,
         };
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());

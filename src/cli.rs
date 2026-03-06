@@ -1,8 +1,6 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use crate::trellis::constants::containers;
-
 #[derive(Parser)]
 #[command(name = "trellis")]
 #[command(about = "A container build system for multi-stage builds")]
@@ -12,8 +10,8 @@ pub struct Cli {
     pub command: Commands,
 
     /// Name of the tag to use for the pacstrap container
-    #[arg(long, default_value = containers::DEFAULT_BUILDER_TAG)]
-    pub builder_tag: String,
+    #[arg(long)]
+    pub builder_tag: Option<String>,
 
     /// Enable/Disable podman build cache
     #[arg(long)]
@@ -48,12 +46,12 @@ pub struct Cli {
     pub rootfs_stages: Vec<String>,
 
     /// Base image for the first stage of the rootfs build
-    #[arg(long, default_value = "scratch")]
-    pub rootfs_base: String,
+    #[arg(long)]
+    pub rootfs_base: Option<String>,
 
     /// Name of the tag to use for the rootfs container
-    #[arg(long, default_value = containers::DEFAULT_ROOTFS_TAG)]
-    pub rootfs_tag: String,
+    #[arg(long)]
+    pub rootfs_tag: Option<String>,
 
     /// A comma delimited list of the builder image stages to build
     #[arg(long, value_delimiter = ',')]
@@ -70,6 +68,10 @@ pub struct Cli {
     /// Skip root user check (for testing purposes)
     #[arg(long)]
     pub skip_root_check: bool,
+
+    /// Run without interactive prompts (assume yes for all confirmations)
+    #[arg(long)]
+    pub non_interactive: bool,
 }
 
 #[derive(Subcommand, Clone, Debug)]

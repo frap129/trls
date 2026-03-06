@@ -36,6 +36,7 @@ fn create_error_test_config(temp_dir: &TempDir) -> TrellisConfig {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     }
 }
 
@@ -139,7 +140,7 @@ fn test_app_with_corrupted_config() {
 
     let cli = Cli {
         command: Commands::Build,
-        builder_tag: "test".to_string(),
+        builder_tag: Some("test".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -148,12 +149,13 @@ fn test_app_with_corrupted_config() {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec!["base".to_string()],
         quiet: false,
         config_path: Some(config_path),
         skip_root_check: false,
+        non_interactive: false,
     };
 
     let result = TrellisApp::new(cli);
@@ -332,7 +334,7 @@ fn test_app_with_invalid_stages_directory() {
 
     let cli = Cli {
         command: Commands::Build,
-        builder_tag: "test".to_string(),
+        builder_tag: Some("test".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -341,12 +343,13 @@ fn test_app_with_invalid_stages_directory() {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec!["base".to_string()],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     };
 
     let result = TrellisApp::new(cli);

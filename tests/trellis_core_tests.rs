@@ -26,6 +26,7 @@ fn create_test_config(temp_dir: &TempDir) -> TrellisConfig {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     }
 }
 

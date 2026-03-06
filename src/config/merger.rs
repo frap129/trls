@@ -56,8 +56,20 @@ impl ConfigMerger<Vec<PathBuf>> for Vec<PathBuf> {
 
 /// Merger implementation for String fields with default values.
 ///
-/// For strings, CLI values take precedence if different from default,
-/// otherwise use file values, falling back to default.
+/// Uses presence-based merge: CLI value takes precedence if Some,
+/// otherwise use file value, falling back to default.
+/// This replaces the old value-comparison approach to fix OPS-01.
+pub fn merge_optional_string(
+    cli_value: Option<String>,
+    file_value: Option<String>,
+    default_value: String,
+) -> String {
+    cli_value.or(file_value).unwrap_or(default_value)
+}
+
+// Legacy ConfigMerger<String> kept for reference but should not be used
+// for fields that need presence-based detection (rootfs_base, builder_tag, rootfs_tag).
+// Use merge_optional_string() for those fields instead.
 impl ConfigMerger<String> for String {
     fn merge(cli_value: String, file_value: Option<String>, default_value: String) -> String {
         if cli_value != default_value {
@@ -141,6 +153,34 @@ mod tests {
 
         // Default used when CLI equals default and no file value
         let result = String::merge("default".to_string(), None, "default".to_string());
+        assert_eq!(result, "default");
+    }
+
+    #[test]
+    fn test_merge_optional_string() {
+        // CLI value takes precedence when Some
+        let result = merge_optional_string(
+            Some("cli_value".to_string()),
+            Some("file_value".to_string()),
+            "default".to_string(),
+        );
+        assert_eq!(result, "cli_value");
+
+        // CLI value wins even when equal to default (presence-based)
+        let result = merge_optional_string(
+            Some("default".to_string()),
+            Some("file_value".to_string()),
+            "default".to_string(),
+        );
+        assert_eq!(result, "default");
+
+        // File value used when CLI is None
+        let result =
+            merge_optional_string(None, Some("file_value".to_string()), "default".to_string());
+        assert_eq!(result, "file_value");
+
+        // Default used when both CLI and file are None
+        let result = merge_optional_string(None, None, "default".to_string());
         assert_eq!(result, "default");
     }
 

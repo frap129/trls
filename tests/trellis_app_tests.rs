@@ -15,7 +15,7 @@ use trellis::{
 fn create_test_cli_with_command(command: Commands) -> Cli {
     Cli {
         command,
-        builder_tag: "test-builder".to_string(),
+        builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -24,12 +24,13 @@ fn create_test_cli_with_command(command: Commands) -> Cli {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec!["base".to_string()],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     }
 }
 
@@ -228,8 +229,8 @@ fn test_configuration_validation_integration() {
 
     let mut cli = create_test_cli_with_command(Commands::Build);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.builder_tag = "test-rootfs".to_string(); // Same as rootfs_tag - should fail validation
-    cli.rootfs_tag = "test-rootfs".to_string();
+    cli.builder_tag = Some("test-rootfs".to_string()); // Same as rootfs_tag - should fail validation
+    cli.rootfs_tag = Some("test-rootfs".to_string());
 
     let executor = Arc::new(MockScenarios::all_success());
     let result = TrellisApp::with_executor(cli, executor);
@@ -323,7 +324,7 @@ fn test_custom_rootfs_base() {
 
     let mut cli = create_test_cli_with_command(Commands::Build);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_base = "fedora:39".to_string();
+    cli.rootfs_base = Some("fedora:39".to_string());
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();

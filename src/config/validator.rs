@@ -159,6 +159,7 @@ mod tests {
             stages_dir: temp_dir.path().to_path_buf(),
             hooks_dir: None,
             quiet: false,
+            non_interactive: false,
         };
         (config, temp_dir)
     }

@@ -15,7 +15,7 @@ use trellis::{
 fn create_minimal_cli() -> Cli {
     Cli {
         command: Commands::Build,
-        builder_tag: "test-builder".to_string(),
+        builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
         pacman_cache: None,
@@ -24,12 +24,13 @@ fn create_minimal_cli() -> Cli {
         extra_contexts: vec![],
         extra_mounts: vec![],
         rootfs_stages: vec![],
-        rootfs_base: "scratch".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_tag: Some("test-rootfs".to_string()),
         builder_stages: vec![],
         quiet: false,
         config_path: None,
         skip_root_check: false,
+        non_interactive: false,
     }
 }
 
@@ -51,6 +52,7 @@ fn test_missing_containerfile_error() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -123,6 +125,7 @@ fn test_nonexistent_cache_directory_parent() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     // This test validates that the cache directory creation logic
@@ -167,6 +170,7 @@ fn test_containerfile_discovery_with_symlinks() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -199,6 +203,7 @@ fn test_stage_validation_with_missing_files() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -265,6 +270,7 @@ fn test_readonly_cache_directory() {
         rootfs_tag: "test-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     // The builder should detect the readonly cache directory
@@ -301,6 +307,7 @@ fn test_image_filtering_logic() {
         rootfs_tag: "custom-rootfs".to_string(),
         hooks_dir: None,
         quiet: false,
+        non_interactive: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

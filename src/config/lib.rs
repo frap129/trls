@@ -8,7 +8,7 @@ use crate::{
     trellis::constants::{containers, paths},
 };
 
-use super::merger::{BoolMerger, ConfigMerger};
+use super::merger::{merge_optional_string, BoolMerger, ConfigMerger};
 use super::validator::ConfigValidator;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -78,6 +78,7 @@ pub struct TrellisConfig {
     pub rootfs_tag: String,
     pub hooks_dir: Option<PathBuf>,
     pub quiet: bool,
+    pub non_interactive: bool,
 }
 
 impl TrellisConfig {
@@ -118,7 +119,7 @@ impl TrellisConfig {
                 Self::get_build_field(build_config, |b| &b.rootfs_stages),
                 Vec::new(),
             ),
-            rootfs_base: String::merge(
+            rootfs_base: merge_optional_string(
                 cli.rootfs_base,
                 Self::get_build_field(build_config, |b| &b.rootfs_base),
                 "scratch".to_string(),
@@ -133,12 +134,12 @@ impl TrellisConfig {
                 Self::get_build_field(build_config, |b| &b.extra_mounts),
                 Vec::new(),
             ),
-            builder_tag: String::merge(
+            builder_tag: merge_optional_string(
                 cli.builder_tag,
                 Self::get_build_field(build_config, |b| &b.builder_tag),
                 containers::DEFAULT_BUILDER_TAG.to_string(),
             ),
-            rootfs_tag: String::merge(
+            rootfs_tag: merge_optional_string(
                 cli.rootfs_tag,
                 Self::get_build_field(build_config, |b| &b.rootfs_tag),
                 containers::DEFAULT_ROOTFS_TAG.to_string(),
@@ -165,6 +166,7 @@ impl TrellisConfig {
                 .unwrap_or_else(|| PathBuf::from(paths::DEFAULT_STAGES_DIR)),
             hooks_dir: Self::resolve_hooks_dir(env_config),
             quiet: cli.quiet,
+            non_interactive: cli.non_interactive,
         };
 
         // Validate the complete configuration
