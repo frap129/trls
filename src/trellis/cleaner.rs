@@ -1,8 +1,97 @@
+//! Image cleanup with two-tier ownership detection.
+//!
+//! This module implements cleanup of Trellis-managed container images with:
+//! - Two-tier ownership detection (label-based and name-prefix-based)
+//! - Size tracking via VirtualSize for cleanup reporting
+//! - Safe removal without -f flag to protect in-use images
+//! - Dry-run support for preview without modification
+//! - Structured cleanup summary with human-readable sizes
+
 use anyhow::{anyhow, Context, Result};
+use humansize::{format_size, BINARY};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::{common::TrellisMessaging, constants::containers, executor::CommandExecutor};
 use crate::config::TrellisConfig;
+
+/// Confidence level for image ownership detection.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(dead_code)] // All variants are part of public API
+pub enum OwnershipConfidence {
+    /// Has io.trellis.managed=true label
+    Labeled,
+    /// Matches trellis-* prefix convention (strong convention, confident removal)
+    PrefixMatched,
+    /// Matches configured tag but lacks label or trellis-* prefix
+    ConfiguredTagOnly,
+}
+
+/// Category of Trellis artifact.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ArtifactCategory {
+    BuilderImage,
+    StageImage,
+    FinalImage,
+}
+
+/// An artifact that was removed during cleanup.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // All fields are part of public API, used by tests
+pub struct CleanedArtifact {
+    /// Image name
+    pub name: String,
+    pub size_bytes: u64,
+    pub category: ArtifactCategory,
+    pub confidence: OwnershipConfidence,
+}
+
+/// An artifact skipped because it is in use.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // All fields are part of public API, used by tests
+pub struct SkippedArtifact {
+    /// Image name
+    pub name: String,
+    pub size_bytes: u64,
+    /// Reason for skipping
+    pub reason: String,
+}
+
+/// An artifact that could not be confidently verified as Trellis-owned.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // All fields are part of public API, used by tests
+pub struct UnverifiableArtifact {
+    /// Image name
+    pub name: String,
+    pub size_bytes: u64,
+    /// Reason for being unverifiable
+    pub reason: String,
+}
+
+/// Structured cleanup summary for reporting.
+#[derive(Debug, Default)]
+pub struct CleanupSummary {
+    pub removed: Vec<CleanedArtifact>,
+    pub skipped: Vec<SkippedArtifact>,
+    pub unverifiable: Vec<UnverifiableArtifact>,
+}
+
+impl CleanupSummary {
+    pub fn removed_bytes(&self) -> u64 {
+        self.removed.iter().map(|a| a.size_bytes).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.removed.is_empty() && self.skipped.is_empty() && self.unverifiable.is_empty()
+    }
+}
+
+/// Internal image info parsed from podman output.
+#[derive(Debug, Clone)]
+struct ImageInfo {
+    name: String,
+    size_bytes: u64,
+}
 
 /// Mode for cleaning container images.
 #[derive(Debug, Clone, Copy)]
@@ -11,6 +100,22 @@ pub enum CleanMode {
     Full,
     /// Remove only intermediate images, keep final builder/rootfs tags
     Auto,
+}
+
+/// Classification result for an image.
+#[derive(Debug)]
+enum ImageClassification {
+    /// Image should be removed with given confidence and category
+    Remove {
+        confidence: OwnershipConfidence,
+        category: ArtifactCategory,
+    },
+    /// Image is unverifiable (configured tag but no label/prefix)
+    Unverifiable { reason: String },
+    /// Image is not Trellis-owned
+    NotTrellis,
+    /// Image should be preserved (final tag in Auto mode)
+    Preserve,
 }
 
 /// Handles cleanup of container images.
@@ -30,15 +135,8 @@ impl<'a> ImageCleaner<'a> {
     pub fn clean_all(&self) -> Result<()> {
         self.msg("Cleaning trls-generated images...");
 
-        let removed_count = self.clean_images(CleanMode::Full)?;
-
-        if removed_count == 0 {
-            self.msg("No trls-generated images found to clean");
-        } else {
-            self.msg(&format!(
-                "Cleanup completed - removed {removed_count} images"
-            ));
-        }
+        let summary = self.clean_images(CleanMode::Full)?;
+        self.display_summary(&summary);
 
         Ok(())
     }
@@ -49,28 +147,142 @@ impl<'a> ImageCleaner<'a> {
             return Ok(());
         }
 
-        let removed_count = self.clean_images(CleanMode::Auto)?;
+        let summary = self.clean_images(CleanMode::Auto)?;
 
-        if removed_count > 0 {
+        if !summary.removed.is_empty() {
+            let prefix = if self.config.dry_run {
+                "[dry-run] "
+            } else {
+                ""
+            };
             self.msg(&format!(
-                "Auto-cleanup removed {removed_count} intermediate images"
+                "{}Auto-cleanup removed {} images ({})",
+                prefix,
+                summary.removed.len(),
+                format_size(summary.removed_bytes(), BINARY)
             ));
         }
 
         Ok(())
     }
 
-    /// Core image cleaning logic with optimized filtering and batch operations.
-    fn clean_images(&self, mode: CleanMode) -> Result<u32> {
-        let mode_desc = match mode {
-            CleanMode::Full => "all trls-generated",
-            CleanMode::Auto => "intermediate trls-generated",
-        };
+    /// Core image cleaning logic with two-tier ownership detection.
+    fn clean_images(&self, mode: CleanMode) -> Result<CleanupSummary> {
+        // Query labeled images first (most confident ownership)
+        let labeled_images = self.query_labeled_images()?;
 
+        // Query all images with size info
+        let all_images = self.query_all_images()?;
+
+        // Pre-compute expected image names for final tags
+        let expected_builder = format!(
+            "{}{}:latest",
+            containers::LOCALHOST_PREFIX,
+            self.config.builder_tag
+        );
+        let expected_rootfs = format!(
+            "{}{}:latest",
+            containers::LOCALHOST_PREFIX,
+            self.config.rootfs_tag
+        );
+
+        let mut summary = CleanupSummary::default();
+        let mut images_to_remove: Vec<(ImageInfo, OwnershipConfidence, ArtifactCategory)> =
+            Vec::new();
+
+        // Classify each image
+        for image in &all_images {
+            let is_labeled = labeled_images.contains(&image.name);
+
+            match self.classify_image(
+                &image.name,
+                is_labeled,
+                mode,
+                &expected_builder,
+                &expected_rootfs,
+            ) {
+                ImageClassification::Remove {
+                    confidence,
+                    category,
+                } => {
+                    images_to_remove.push((image.clone(), confidence, category));
+                }
+                ImageClassification::Unverifiable { reason } => {
+                    summary.unverifiable.push(UnverifiableArtifact {
+                        name: image.name.clone(),
+                        size_bytes: image.size_bytes,
+                        reason,
+                    });
+                }
+                ImageClassification::NotTrellis | ImageClassification::Preserve => {
+                    // Skip - not Trellis or preserved by mode
+                }
+            }
+        }
+
+        // Perform removal (or dry-run)
+        if self.config.dry_run {
+            // Dry-run: populate removed list without actual removal
+            for (image, confidence, category) in images_to_remove {
+                summary.removed.push(CleanedArtifact {
+                    name: image.name,
+                    size_bytes: image.size_bytes,
+                    category,
+                    confidence,
+                });
+            }
+        } else if !images_to_remove.is_empty() {
+            // Actual removal
+            self.remove_images(&images_to_remove, &mut summary)?;
+        }
+
+        Ok(summary)
+    }
+
+    /// Query images with the io.trellis.managed=true label.
+    fn query_labeled_images(&self) -> Result<HashSet<String>> {
+        let args = vec![
+            "--filter".to_string(),
+            "label=io.trellis.managed=true".to_string(),
+            "--format".to_string(),
+            "{{.Repository}}:{{.Tag}}|{{.VirtualSize}}".to_string(),
+        ];
+
+        let output = self
+            .executor
+            .podman_images(&args)
+            .context("Failed to list labeled podman images")?;
+
+        if !output.status.success() {
+            return Err(anyhow!(
+                "Failed to list labeled images: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+
+        let image_list = String::from_utf8_lossy(&output.stdout);
+        let labeled_names: HashSet<String> = image_list
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                if line.is_empty() {
+                    return None;
+                }
+                // Parse "name:tag|size" format - we only need the name
+                line.split('|').next().map(|s| s.to_string())
+            })
+            .collect();
+
+        Ok(labeled_names)
+    }
+
+    /// Query all images with size information.
+    fn query_all_images(&self) -> Result<Vec<ImageInfo>> {
         let args = vec![
             "--format".to_string(),
-            "{{.Repository}}:{{.Tag}}".to_string(),
+            "{{.Repository}}:{{.Tag}}|{{.VirtualSize}}".to_string(),
         ];
+
         let output = self
             .executor
             .podman_images(&args)
@@ -83,58 +295,48 @@ impl<'a> ImageCleaner<'a> {
             ));
         }
 
-        // Pre-compute expected image names once for efficiency
-        let expected_builder = format!(
-            "{}{}:latest",
-            containers::LOCALHOST_PREFIX,
-            self.config.builder_tag
-        );
-        let expected_rootfs = format!(
-            "{}{}:latest",
-            containers::LOCALHOST_PREFIX,
-            self.config.rootfs_tag
-        );
-
         let image_list = String::from_utf8_lossy(&output.stdout);
-
-        // Optimized filtering: process images and collect those to remove in one pass
-        let images_to_remove: Vec<&str> = image_list
+        let images: Vec<ImageInfo> = image_list
             .lines()
             .filter_map(|line| {
                 let line = line.trim();
-                if !line.is_empty()
-                    && self.should_remove_image(line, mode, &expected_builder, &expected_rootfs)
-                {
-                    Some(line)
-                } else {
-                    None
+                if line.is_empty() {
+                    return None;
                 }
+                self.parse_image_line(line)
             })
             .collect();
 
-        if images_to_remove.is_empty() {
-            return Ok(0);
-        }
-
-        self.msg(&format!(
-            "Found {} {} images to remove",
-            images_to_remove.len(),
-            mode_desc
-        ));
-
-        // Use optimized batch removal
-        self.remove_images_batch(&images_to_remove)
+        Ok(images)
     }
 
-    /// Determines whether an image should be removed based on the cleanup mode.
-    fn should_remove_image(
+    /// Parse an image line in "name:tag|size" format.
+    fn parse_image_line(&self, line: &str) -> Option<ImageInfo> {
+        let parts: Vec<&str> = line.split('|').collect();
+        if parts.is_empty() {
+            return None;
+        }
+
+        let name = parts[0].to_string();
+        let size_bytes = if parts.len() > 1 {
+            // VirtualSize is returned as bytes (numeric)
+            parts[1].trim().parse().unwrap_or(0)
+        } else {
+            0
+        };
+
+        Some(ImageInfo { name, size_bytes })
+    }
+
+    /// Classify an image based on ownership indicators.
+    fn classify_image(
         &self,
         image: &str,
+        is_labeled: bool,
         mode: CleanMode,
         expected_builder: &str,
         expected_rootfs: &str,
-    ) -> bool {
-        // Check if this is a trellis-generated image
+    ) -> ImageClassification {
         let builder_prefix = format!(
             "{}{}",
             containers::LOCALHOST_PREFIX,
@@ -146,80 +348,287 @@ impl<'a> ImageCleaner<'a> {
             containers::STAGE_PREFIX
         );
 
-        let is_trellis = image.starts_with(&builder_prefix)
-            || image.starts_with(&stage_prefix)
-            || image == expected_builder
-            || image == expected_rootfs;
+        let has_trellis_prefix =
+            image.starts_with(&builder_prefix) || image.starts_with(&stage_prefix);
+        let is_final_builder = image == expected_builder;
+        let is_final_rootfs = image == expected_rootfs;
+        let is_configured_tag = is_final_builder || is_final_rootfs;
 
-        if !is_trellis {
-            return false;
+        // Determine category
+        let category = if image.starts_with(&builder_prefix) || is_final_builder {
+            ArtifactCategory::BuilderImage
+        } else if image.starts_with(&stage_prefix) {
+            ArtifactCategory::StageImage
+        } else if is_final_rootfs {
+            ArtifactCategory::FinalImage
+        } else {
+            // Non-trellis standard check still needed
+            ArtifactCategory::StageImage // Default for any other classified images
+        };
+
+        // Check mode-based preservation first
+        if matches!(mode, CleanMode::Auto) && is_configured_tag {
+            return ImageClassification::Preserve;
         }
 
-        match mode {
-            CleanMode::Full => true, // Remove all trellis images
-            CleanMode::Auto => {
-                // Only remove intermediate images, preserve final tags
-                image != expected_builder && image != expected_rootfs
+        // Classification logic based on ownership indicators
+        if is_labeled {
+            // Highest confidence: has the label
+            ImageClassification::Remove {
+                confidence: OwnershipConfidence::Labeled,
+                category,
             }
+        } else if has_trellis_prefix {
+            // Second tier: prefix convention (legacy images or pre-label builds)
+            ImageClassification::Remove {
+                confidence: OwnershipConfidence::PrefixMatched,
+                category,
+            }
+        } else if is_configured_tag {
+            // Configured tag without label or prefix - unverifiable
+            // Only reach here if not in Auto mode (which would have returned Preserve)
+            ImageClassification::Unverifiable {
+                reason: "Matches configured tag but lacks Trellis ownership label".to_string(),
+            }
+        } else {
+            // Not a Trellis image
+            ImageClassification::NotTrellis
+        }
+    }
+
+    /// Remove images and populate summary with results.
+    fn remove_images(
+        &self,
+        images: &[(ImageInfo, OwnershipConfidence, ArtifactCategory)],
+        summary: &mut CleanupSummary,
+    ) -> Result<()> {
+        if images.len() == 1 {
+            let (image, confidence, category) = &images[0];
+            self.remove_single_image_tracked(image, confidence.clone(), category.clone(), summary)
+        } else {
+            self.remove_images_batch(images, summary)
         }
     }
 
     /// Optimized batch image removal with fallback to individual removal.
-    fn remove_images_batch(&self, images: &[&str]) -> Result<u32> {
-        if images.len() == 1 {
-            return self.remove_single_image(images[0]);
-        }
+    fn remove_images_batch(
+        &self,
+        images: &[(ImageInfo, OwnershipConfidence, ArtifactCategory)],
+        summary: &mut CleanupSummary,
+    ) -> Result<()> {
+        // Try batch removal without -f flag (safe removal)
+        let image_names: Vec<String> = images.iter().map(|(img, _, _)| img.name.clone()).collect();
 
-        // Try to remove all images in a single command first
-        let mut args = vec!["-f".to_string()];
-        args.extend(images.iter().map(|s| s.to_string()));
-
-        match self.executor.podman_rmi(&args) {
+        match self.executor.podman_rmi(&image_names) {
             Ok(output) if output.status.success() => {
-                self.msg(&format!("Batch removed {} images", images.len()));
-                Ok(images.len() as u32)
+                // Batch succeeded - all images removed
+                for (image, confidence, category) in images {
+                    summary.removed.push(CleanedArtifact {
+                        name: image.name.clone(),
+                        size_bytes: image.size_bytes,
+                        category: category.clone(),
+                        confidence: confidence.clone(),
+                    });
+                }
+                Ok(())
             }
             Ok(output) => {
-                // Batch removal failed, try individual removal
+                // Batch failed - fall back to individual removal
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                self.msg(&format!("Batch removal failed: {stderr}"));
-                self.msg("Trying individual removal...");
-
-                let mut removed_count = 0;
-                for image in images {
-                    removed_count += self.remove_single_image(image)?;
+                if !stderr.is_empty() {
+                    // Log but don't fail - will try individual
                 }
-                Ok(removed_count)
+
+                for (image, confidence, category) in images {
+                    self.remove_single_image_tracked(
+                        image,
+                        confidence.clone(),
+                        category.clone(),
+                        summary,
+                    )?;
+                }
+                Ok(())
             }
-            Err(e) => {
-                // Command execution failed
-                self.warning(&format!("Failed to execute batch removal: {e}"));
-                self.msg("Trying individual removal...");
-
-                let mut removed_count = 0;
-                for image in images {
-                    removed_count += self.remove_single_image(image)?;
+            Err(_) => {
+                // Command execution failed - try individual removal
+                for (image, confidence, category) in images {
+                    self.remove_single_image_tracked(
+                        image,
+                        confidence.clone(),
+                        category.clone(),
+                        summary,
+                    )?;
                 }
-                Ok(removed_count)
+                Ok(())
             }
         }
     }
 
-    /// Removes a single image with detailed error reporting.
-    fn remove_single_image(&self, image: &str) -> Result<u32> {
-        let args = vec!["-f".to_string(), image.to_string()];
+    /// Remove a single image with tracking.
+    fn remove_single_image_tracked(
+        &self,
+        image: &ImageInfo,
+        confidence: OwnershipConfidence,
+        category: ArtifactCategory,
+        summary: &mut CleanupSummary,
+    ) -> Result<()> {
+        // No -f flag for safe removal
+        let args = vec![image.name.clone()];
         let output = self
             .executor
             .podman_rmi(&args)
             .context("Failed to remove image")?;
 
         if output.status.success() {
-            self.msg(&format!("Removed image: {image}"));
-            Ok(1)
+            summary.removed.push(CleanedArtifact {
+                name: image.name.clone(),
+                size_bytes: image.size_bytes,
+                category,
+                confidence,
+            });
         } else {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            self.warning(&format!("Failed to remove image {image}: {stderr}"));
-            Ok(0)
+            if stderr.contains("image is in use") || stderr.contains("could not remove") {
+                // Image is in use - add to skipped
+                summary.skipped.push(SkippedArtifact {
+                    name: image.name.clone(),
+                    size_bytes: image.size_bytes,
+                    reason: "Image is in use by a container".to_string(),
+                });
+            } else {
+                // Other error - still add to skipped but with different reason
+                summary.skipped.push(SkippedArtifact {
+                    name: image.name.clone(),
+                    size_bytes: image.size_bytes,
+                    reason: format!("Removal failed: {}", stderr.trim()),
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Display the cleanup summary using TrellisMessaging.
+    fn display_summary(&self, summary: &CleanupSummary) {
+        let prefix = if self.config.dry_run {
+            "[dry-run] "
+        } else {
+            ""
+        };
+
+        if summary.is_empty() {
+            self.msg(&format!("{}No Trellis-owned images found to clean", prefix));
+            return;
+        }
+
+        // Per-category breakdown
+        if !summary.removed.is_empty() {
+            let builder_count = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::BuilderImage)
+                .count();
+            let builder_bytes: u64 = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::BuilderImage)
+                .map(|a| a.size_bytes)
+                .sum();
+
+            let stage_count = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::StageImage)
+                .count();
+            let stage_bytes: u64 = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::StageImage)
+                .map(|a| a.size_bytes)
+                .sum();
+
+            let final_count = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::FinalImage)
+                .count();
+            let final_bytes: u64 = summary
+                .removed
+                .iter()
+                .filter(|a| a.category == ArtifactCategory::FinalImage)
+                .map(|a| a.size_bytes)
+                .sum();
+
+            // Show category subtotals
+            if builder_count > 0 {
+                self.msg(&format!(
+                    "{}Builder images: {} removed ({})",
+                    prefix,
+                    builder_count,
+                    format_size(builder_bytes, BINARY)
+                ));
+            }
+            if stage_count > 0 {
+                self.msg(&format!(
+                    "{}Stage images: {} removed ({})",
+                    prefix,
+                    stage_count,
+                    format_size(stage_bytes, BINARY)
+                ));
+            }
+            if final_count > 0 {
+                self.msg(&format!(
+                    "{}Final images: {} removed ({})",
+                    prefix,
+                    final_count,
+                    format_size(final_bytes, BINARY)
+                ));
+            }
+
+            // Overall total
+            self.msg(&format!(
+                "{}Total: {} images removed ({} reclaimed)",
+                prefix,
+                summary.removed.len(),
+                format_size(summary.removed_bytes(), BINARY)
+            ));
+        }
+
+        // Skipped section
+        if !summary.skipped.is_empty() {
+            self.msg(&format!(
+                "{}Skipped (in use): {} images",
+                prefix,
+                summary.skipped.len()
+            ));
+            for artifact in &summary.skipped {
+                self.msg(&format!("{}  - {}", prefix, artifact.name));
+            }
+        }
+
+        // Unverifiable section with guidance
+        if !summary.unverifiable.is_empty() {
+            self.warning(&format!(
+                "{}Could not verify: {} images",
+                prefix,
+                summary.unverifiable.len()
+            ));
+            for artifact in &summary.unverifiable {
+                self.msg(&format!(
+                    "{}  - {} ({})",
+                    prefix,
+                    artifact.name,
+                    format_size(artifact.size_bytes, BINARY)
+                ));
+            }
+            self.msg(&format!(
+                "{}These images match configured tags but lack Trellis ownership labels.",
+                prefix
+            ));
+            self.msg(&format!(
+                "{}Rebuild with the current version of trls to add labels.",
+                prefix
+            ));
         }
     }
 }
