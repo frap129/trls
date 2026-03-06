@@ -176,12 +176,21 @@ impl<'a> ContainerBuilder<'a> {
     }
 
     /// Builds a multi-stage container with improved error handling and resource management.
+    ///
+    /// # Arguments
+    ///
+    /// * `tmp_name` - Temporary name prefix for intermediate stage tags
+    /// * `final_tag` - Tag for the final image
+    /// * `build_stages` - List of stages to build (may be subset when resuming)
+    /// * `build_type` - Type of build (Builder or Rootfs)
+    /// * `base_image_override` - Override base image for the first stage (used when resuming)
     pub fn build_multistage_container(
         &self,
         tmp_name: &str,
         final_tag: &str,
         build_stages: &[String],
         build_type: BuildType,
+        base_image_override: Option<&str>,
     ) -> Result<()> {
         // Validate all containerfiles exist upfront
         self.discovery.validate_stages(build_stages)?;
@@ -211,8 +220,17 @@ impl<'a> ContainerBuilder<'a> {
                 tag
             ));
 
-            // For the first stage, use rootfs_base as BASE_IMAGE; for subsequent stages, use the previous stage
-            let base_image = self.determine_base_image(i, build_type, &last_stage);
+            // For the first stage, use base_image_override if provided (resume case),
+            // otherwise use rootfs_base; for subsequent stages, use the previous stage
+            let base_image = if i == 0 {
+                if let Some(override_base) = base_image_override {
+                    format!("localhost/{}", override_base)
+                } else {
+                    self.determine_base_image(i, build_type, &last_stage)
+                }
+            } else {
+                self.determine_base_image(i, build_type, &last_stage)
+            };
 
             let mut builder = PodmanCommandBuilder::new_build_command()
                 .containerfile(&containerfile_path)

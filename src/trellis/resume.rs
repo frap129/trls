@@ -2,14 +2,6 @@
 //!
 //! This module encapsulates all resume intelligence — detecting completed stages,
 //! validating their freshness, and formatting both confirmations and errors.
-//!
-//! # Note
-//!
-//! The public functions in this module are not yet wired into the build flow.
-//! That integration will happen in plan 03-03. The `dead_code` warnings are
-//! expected and suppressed until then.
-
-#![allow(dead_code)]
 
 use anyhow::{Context, Result};
 use std::path::Path;

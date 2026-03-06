@@ -207,6 +207,7 @@ impl<'a> Trellis<'a> {
             &self.config.builder_tag,
             &self.config.builder_stages,
             builder::BuildType::Builder,
+            None, // No base image override for builder
         )?;
 
         self.msg("Builder container built successfully");
@@ -237,11 +238,104 @@ impl<'a> Trellis<'a> {
             }
         }
 
+        // Resume checkpoint detection (only when --resume is passed)
+        let effective_stages: Vec<String>;
+        let base_image_override: Option<String>;
+
+        if self.config.resume {
+            let status = resume::find_checkpoint(
+                &self.config.rootfs_stages,
+                "stage",
+                &self.config.rootfs_tag,
+                &self.config.stages_dir,
+                self.config,
+                &self.executor,
+            )?;
+
+            match status {
+                resume::CheckpointStatus::Safe(checkpoint) => {
+                    self.msg(&resume::format_resume_confirmation(
+                        &checkpoint,
+                        self.config.rootfs_stages.len(),
+                    ));
+                    base_image_override = Some(checkpoint.image_tag.clone());
+                    effective_stages = checkpoint.remaining_stages.clone();
+                }
+                resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
+                    if self.config.force_resume {
+                        let reasons: Vec<String> =
+                            stale_stages.iter().map(|s| s.reason.clone()).collect();
+                        self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
+                        base_image_override = Some(checkpoint.image_tag.clone());
+                        effective_stages = checkpoint.remaining_stages.clone();
+                    } else {
+                        let err = resume::ResumeError::Stale {
+                            checkpoint,
+                            stale_stages,
+                        };
+                        anyhow::bail!("{}", resume::format_resume_error(&err));
+                    }
+                }
+                resume::CheckpointStatus::Ambiguous(reason) => {
+                    if self.config.force_resume {
+                        // Per CONTEXT.md: all unsafe cases overrideable with explicit flag.
+                        // For ambiguous state with force, find the latest completed stage
+                        // (even non-consecutive) and resume from there.
+                        let best_effort = resume::find_best_effort_checkpoint(
+                            &self.config.rootfs_stages,
+                            "stage",
+                            &self.config.rootfs_tag,
+                            &self.executor,
+                        )?;
+                        match best_effort {
+                            Some(checkpoint) => {
+                                self.warning(&resume::format_force_resume_warning(
+                                    &checkpoint,
+                                    &[reason],
+                                ));
+                                base_image_override = Some(checkpoint.image_tag.clone());
+                                effective_stages = checkpoint.remaining_stages.clone();
+                            }
+                            None => {
+                                anyhow::bail!(
+                                    "{}",
+                                    resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
+                                );
+                            }
+                        }
+                    } else {
+                        anyhow::bail!(
+                            "{}",
+                            resume::format_resume_error(&resume::ResumeError::Ambiguous { reason })
+                        );
+                    }
+                }
+                resume::CheckpointStatus::NoCheckpoint => {
+                    anyhow::bail!(
+                        "{}",
+                        resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
+                    );
+                }
+            }
+        } else {
+            effective_stages = self.config.rootfs_stages.clone();
+            base_image_override = None;
+        }
+
+        // Skip build if all stages are already complete (resume with nothing to do)
+        if effective_stages.is_empty() {
+            self.msg("All stages already complete, nothing to build");
+            // Auto-clean intermediate images if enabled
+            self.cleaner.auto_clean()?;
+            return Ok(());
+        }
+
         self.builder.build_multistage_container(
             "stage",
             &self.config.rootfs_tag,
-            &self.config.rootfs_stages,
+            &effective_stages,
             builder::BuildType::Rootfs,
+            base_image_override.as_deref(),
         )?;
 
         self.msg("Rootfs container built successfully");
