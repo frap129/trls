@@ -284,6 +284,24 @@ impl<'a> ContainerfileDiscovery<'a> {
             .unwrap_or_else(|| (build_stage.to_string(), build_stage.to_string()))
     }
 
+    /// Parses a stage name into group and stage components.
+    ///
+    /// Returns Some((group, stage)) only if the stage uses "group:stage" syntax.
+    /// Returns None if the stage is a simple name without colon.
+    ///
+    /// # Arguments
+    ///
+    /// * `build_stage` - Stage name, either "stage" or "group:stage"
+    ///
+    /// # Returns
+    ///
+    /// Some((group, stage)) if multi-stage syntax, None otherwise.
+    pub fn parse_stage_name_option(build_stage: &str) -> Option<(String, String)> {
+        build_stage
+            .split_once(':')
+            .map(|(group, stage)| (group.to_string(), stage.to_string()))
+    }
+
     /// Validates that all required containerfiles exist for the given stages.
     ///
     /// This performs upfront validation to fail fast if any required files are missing.

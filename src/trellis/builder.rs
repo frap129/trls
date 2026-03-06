@@ -14,6 +14,22 @@ pub enum BuildType {
     Rootfs,
 }
 
+/// Compute the image tag for a given build stage.
+///
+/// For multi-stage builds (group:stage format), returns "trellis-{tmp_name}-{group}-{stage}".
+/// For simple stages, returns "trellis-{tmp_name}-{stage}".
+/// For the final stage (when is_final is true), returns the final_tag.
+pub fn compute_stage_tag(stage: &str, tmp_name: &str, final_tag: &str, is_final: bool) -> String {
+    if is_final {
+        final_tag.to_string()
+    } else if let Some((group, stage_name)) = ContainerfileDiscovery::parse_stage_name_option(stage)
+    {
+        format!("trellis-{}-{}-{}", tmp_name, group, stage_name)
+    } else {
+        format!("trellis-{}-{}", tmp_name, stage)
+    }
+}
+
 /// Builder for constructing podman commands with type safety.
 pub struct PodmanCommandBuilder {
     args: Vec<String>,
@@ -175,13 +191,8 @@ impl<'a> ContainerBuilder<'a> {
         for (i, build_stage) in build_stages.iter().enumerate() {
             let (group, stage) = ContainerfileDiscovery::parse_stage_name(build_stage);
 
-            let tag = if i == build_stages.len() - 1 {
-                final_tag.to_string()
-            } else if stage != group {
-                format!("trellis-{tmp_name}-{group}-{stage}")
-            } else {
-                format!("trellis-{tmp_name}-{stage}")
-            };
+            let is_final = i == build_stages.len() - 1;
+            let tag = compute_stage_tag(build_stage, tmp_name, final_tag, is_final);
 
             // For "group:stage" syntax, look for Containerfile.group containing stage target
             let containerfile_path = if stage != group {

@@ -65,3 +65,25 @@ pub mod errors {
     /// Containerfile not found error
     pub const CONTAINERFILE_NOT_FOUND: &str = "Containerfile not found";
 }
+
+/// Resume-related message constants
+#[allow(dead_code)]
+pub mod resume {
+    /// Message displayed when a valid checkpoint is found for resuming
+    pub const CHECKPOINT_FOUND: &str = "Resuming build from checkpoint";
+
+    /// Message displayed when no completed stages are found
+    pub const NO_CHECKPOINT: &str = "No completed stages found to resume from";
+
+    /// Warning displayed when a checkpoint may be stale
+    pub const STALE_CHECKPOINT: &str = "Checkpoint is stale";
+
+    /// Error displayed when build state is unclear
+    pub const AMBIGUOUS_STATE: &str = "Build state is ambiguous";
+
+    /// Hint shown when force resume might help
+    pub const FORCE_RESUME_HINT: &str = "Use --force-resume to override";
+
+    /// Warning shown when forcing resume despite unsafe state
+    pub const UNSAFE_OVERRIDE: &str = "Forcing resume despite unsafe state";
+}
