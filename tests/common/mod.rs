@@ -137,3 +137,25 @@ impl TestVariation {
         config.podman_build_cache = self.podman_build_cache;
     }
 }
+
+// ============================================================================
+// Resume test helpers
+// ============================================================================
+
+/// Creates mock podman images output indicating an image exists.
+#[allow(dead_code)]
+pub fn create_image_exists_output(image_id: &str) -> String {
+    image_id.to_string()
+}
+
+/// Creates mock podman images output indicating no image found.
+#[allow(dead_code)]
+pub fn create_image_not_found_output() -> String {
+    String::new()
+}
+
+/// Creates mock podman inspect output with a creation timestamp.
+#[allow(dead_code)]
+pub fn create_inspect_output(created_at: &str) -> String {
+    created_at.to_string()
+}
