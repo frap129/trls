@@ -12,6 +12,104 @@ fn test_cli_help() {
     ));
 }
 
+// ============================================================================
+// OPS-02 Integration Tests: Non-Interactive Mode CLI
+// These tests verify that --non-interactive flag is accepted and visible in help
+// ============================================================================
+
+/// Test that --non-interactive flag is accepted by the CLI.
+#[test]
+fn test_non_interactive_flag_accepted() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--help");
+    cmd.assert().success();
+}
+
+/// Test that --non-interactive appears in help text.
+#[test]
+fn test_non_interactive_in_help() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--help");
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--non-interactive"));
+}
+
+/// Test that --non-interactive flag works with build command.
+#[test]
+fn test_non_interactive_with_build_command() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build");
+
+    // Should fail because containerfiles are missing, but not hang on stdin
+    cmd.assert()
+        .failure()
+        .stderr(predicate::str::contains("Missing required containerfiles"));
+}
+
+/// Test that --non-interactive flag works with run command.
+#[test]
+fn test_non_interactive_with_run_command() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("run")
+        .arg("--")
+        .arg("echo")
+        .arg("hello");
+
+    // This will likely fail since the container doesn't exist, but it tests
+    // that the flag is accepted and the command executes without hanging
+    let output = cmd.output().unwrap();
+    assert!(output.status.code().is_some());
+}
+
+/// Test that --non-interactive flag works with clean command.
+#[test]
+fn test_non_interactive_with_clean_command() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("clean");
+
+    let output = cmd.output().unwrap();
+    // The clean command should execute without hanging
+    assert!(output.status.code().is_some());
+}
+
+/// Test that --non-interactive flag works with update command.
+#[test]
+fn test_non_interactive_with_update_command() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("update");
+
+    // Should fail because stages/containerfiles are missing, but not hang on stdin
+    cmd.assert().failure().stderr(
+        predicate::str::contains("Missing required containerfiles")
+            .or(predicate::str::contains("No rootfs stages defined")),
+    );
+}
+
 #[test]
 fn test_cli_version() {
     // The CLI doesn't support --version, so test -V instead, but clap doesn't add this by default

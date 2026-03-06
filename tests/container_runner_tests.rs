@@ -547,3 +547,103 @@ fn test_run_container_error_message_includes_build_hint() {
     assert!(error_message.contains("Container image not found"));
     assert!(error_message.contains("Run 'trls build' first"));
 }
+
+// ============================================================================
+// OPS-02 Verification Tests: Non-Interactive Mode Runner Behavior
+// These tests verify that -it flag is omitted when non_interactive=true
+// ============================================================================
+
+/// Test that PodmanRunCommandBuilder::interactive() adds -it flag.
+#[test]
+fn test_podman_run_command_builder_interactive_adds_it_flag() {
+    let args = PodmanRunCommandBuilder::new()
+        .interactive()
+        .image("test-image")
+        .run_args();
+
+    assert!(
+        args.contains(&"-it".to_string()),
+        "interactive() should add -it flag, got: {:?}",
+        args
+    );
+}
+
+/// Test that PodmanRunCommandBuilder without interactive() has no -it flag.
+#[test]
+fn test_podman_run_command_builder_no_interactive_no_it_flag() {
+    let args = PodmanRunCommandBuilder::new()
+        .network_host()
+        .add_capability(ContainerCapability::All)
+        .remove_on_exit()
+        // Note: NO .interactive() call
+        .image("test-image")
+        .run_args();
+
+    assert!(
+        !args.contains(&"-it".to_string()),
+        "Without interactive(), should not have -it flag, got: {:?}",
+        args
+    );
+}
+
+/// Test that runner omits -it flag when non_interactive=true.
+#[test]
+fn test_runner_omits_it_flag_when_non_interactive() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut config = create_runner_config(&temp_dir);
+    config.non_interactive = true; // Non-interactive mode
+
+    let mut mock_executor = MockCommandExecutor::new();
+
+    // Image exists check succeeds
+    mock_executor
+        .expect_execute()
+        .returning(|_, _| Ok(create_success_output("Image exists")));
+
+    // Capture the podman run args and verify -it is NOT present
+    mock_executor
+        .expect_podman_run_streaming()
+        .withf(|args: &[String]| {
+            // In non-interactive mode, -it should NOT be in the args
+            !args.contains(&"-it".to_string())
+        })
+        .returning(|_| Ok(create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let runner = ContainerRunner::new(&config, executor);
+
+    let args = vec!["echo".to_string(), "test".to_string()];
+    let result = runner.run_container("test-rootfs", &args);
+    assert!(result.is_ok(), "Run should succeed: {:?}", result);
+}
+
+/// Test that runner includes -it flag when non_interactive=false (default).
+#[test]
+fn test_runner_includes_it_flag_when_interactive() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut config = create_runner_config(&temp_dir);
+    config.non_interactive = false; // Interactive mode (default)
+
+    let mut mock_executor = MockCommandExecutor::new();
+
+    // Image exists check succeeds
+    mock_executor
+        .expect_execute()
+        .returning(|_, _| Ok(create_success_output("Image exists")));
+
+    // Capture the podman run args and verify -it IS present
+    mock_executor
+        .expect_podman_run_streaming()
+        .withf(|args: &[String]| {
+            // In interactive mode (default), -it SHOULD be in the args
+            args.contains(&"-it".to_string())
+        })
+        .returning(|_| Ok(create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let runner = ContainerRunner::new(&config, executor);
+
+    let args = vec!["echo".to_string(), "test".to_string()];
+    let result = runner.run_container("test-rootfs", &args);
+    assert!(result.is_ok(), "Run should succeed: {:?}", result);
+}
