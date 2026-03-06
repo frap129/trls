@@ -535,3 +535,81 @@ fn test_ambiguous_requested_stages_fail_before_any_build_execution() {
         "expected nested duplicate path in error, got: {error}"
     );
 }
+
+// ============================================================================
+// Label Injection Tests
+// These tests verify that io.trellis.managed label is properly injected
+// ============================================================================
+
+/// Test that PodmanCommandBuilder::new_build_command() includes the managed label.
+#[test]
+fn test_new_build_command_includes_managed_label() {
+    use trellis::trellis::builder::PodmanCommandBuilder;
+
+    let args = PodmanCommandBuilder::new_build_command().build_args();
+
+    // The args should contain --label io.trellis.managed=true
+    let label_idx = args.iter().position(|a| a == "--label");
+    assert!(
+        label_idx.is_some(),
+        "new_build_command should include --label flag, got: {:?}",
+        args
+    );
+
+    let label_value_idx = label_idx.unwrap() + 1;
+    assert!(
+        args.get(label_value_idx)
+            .map(|v| v.contains("io.trellis.managed"))
+            .unwrap_or(false),
+        "new_build_command should include io.trellis.managed label, got: {:?}",
+        args
+    );
+}
+
+/// Test that PodmanCommandBuilder::label() method produces correct output.
+#[test]
+fn test_label_method_produces_correct_output() {
+    use trellis::trellis::builder::PodmanCommandBuilder;
+
+    let args = PodmanCommandBuilder::new()
+        .label("my.custom.key", "custom-value")
+        .build_args();
+
+    assert!(
+        args.contains(&"--label".to_string()),
+        "label() should add --label flag, got: {:?}",
+        args
+    );
+    assert!(
+        args.contains(&"my.custom.key=custom-value".to_string()),
+        "label() should format as key=value, got: {:?}",
+        args
+    );
+}
+
+/// Test that a full build command includes the managed label alongside other standard flags.
+#[test]
+fn test_full_build_command_has_label_with_other_flags() {
+    use trellis::trellis::builder::PodmanCommandBuilder;
+
+    let args = PodmanCommandBuilder::new_build_command()
+        .containerfile("/path/to/Containerfile")
+        .tag("test-image")
+        .build_args();
+
+    // Verify label is present alongside other flags
+    assert!(args.contains(&"--label".to_string()), "Should have --label");
+    assert!(args.contains(&"--net".to_string()), "Should have --net");
+    assert!(
+        args.contains(&"--squash".to_string()),
+        "Should have --squash"
+    );
+
+    // Verify the label value is correct
+    let has_managed_label = args.iter().any(|a| a.contains("io.trellis.managed=true"));
+    assert!(
+        has_managed_label,
+        "Should have io.trellis.managed=true label value, got: {:?}",
+        args
+    );
+}
