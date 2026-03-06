@@ -2,7 +2,8 @@ use anyhow::{anyhow, Context, Result};
 use std::{fs, sync::Arc};
 
 use super::{
-    common::TrellisMessaging, discovery::ContainerfileDiscovery, executor::CommandExecutor,
+    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery,
+    executor::CommandExecutor,
 };
 use crate::config::TrellisConfig;
 
@@ -37,6 +38,7 @@ impl PodmanCommandBuilder {
             .add_capability("sys_admin")
             .add_capability("mknod")
             .squash()
+            .label(labels::TRELLIS_MANAGED_KEY, "true")
     }
 
     pub fn build_subcommand(self) -> Self {
@@ -95,6 +97,12 @@ impl PodmanCommandBuilder {
 
     pub fn tag(mut self, tag: &str) -> Self {
         self.args.extend(["-t".to_string(), tag.to_string()]);
+        self
+    }
+
+    pub fn label(mut self, key: &str, value: &str) -> Self {
+        self.args
+            .extend(["--label".to_string(), format!("{key}={value}")]);
         self
     }
 
