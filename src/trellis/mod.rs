@@ -71,6 +71,7 @@ pub mod common;
 pub mod constants;
 pub mod discovery;
 pub mod executor;
+pub mod resume;
 pub mod runner;
 
 pub use builder::ContainerBuilder;
