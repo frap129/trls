@@ -430,3 +430,205 @@ fn test_recursive_search_depth_limit() {
     // We don't assert success/failure here since deep nesting behavior
     // may be implementation-dependent, but it shouldn't panic
 }
+
+// ============================================================================
+// OPS-04: Duplicate Stage Detection Tests
+// ============================================================================
+
+#[test]
+fn test_duplicate_requested_stage_returns_error() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create two Containerfiles for the same stage "base"
+    let root_containerfile = temp_dir.path().join("Containerfile.base");
+    fs::write(&root_containerfile, "FROM alpine\nRUN echo 'root level'").unwrap();
+
+    let subdir = temp_dir.path().join("base");
+    fs::create_dir_all(&subdir).unwrap();
+    let subdir_containerfile = subdir.join("Containerfile.base");
+    fs::write(
+        &subdir_containerfile,
+        "FROM alpine\nRUN echo 'subdir level'",
+    )
+    .unwrap();
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // Request the "base" stage - should fail with ambiguous error
+    let result = discovery.validate_no_duplicate_stages(&["base".to_string()]);
+
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("Ambiguous"),
+        "Expected 'Ambiguous' in error: {error_msg}"
+    );
+    assert!(
+        error_msg.contains("base"),
+        "Expected stage name 'base' in error: {error_msg}"
+    );
+    // Both paths should be listed
+    assert!(
+        error_msg.contains("Containerfile.base"),
+        "Expected path in error: {error_msg}"
+    );
+}
+
+#[test]
+fn test_no_duplicate_stage_passes_validation() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create unique Containerfiles for each stage
+    common::setup_test_containerfiles(&temp_dir, &["base", "desktop"]);
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // Request both stages - should pass
+    let result =
+        discovery.validate_no_duplicate_stages(&["base".to_string(), "desktop".to_string()]);
+
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_unrequested_duplicate_stage_ignored() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create duplicates for "base" (NOT requested)
+    let root_containerfile = temp_dir.path().join("Containerfile.base");
+    fs::write(&root_containerfile, "FROM alpine").unwrap();
+
+    let base_subdir = temp_dir.path().join("base");
+    fs::create_dir_all(&base_subdir).unwrap();
+    let subdir_containerfile = base_subdir.join("Containerfile.base");
+    fs::write(&subdir_containerfile, "FROM alpine").unwrap();
+
+    // Create single "desktop" (will be requested)
+    let desktop_containerfile = temp_dir.path().join("Containerfile.desktop");
+    fs::write(&desktop_containerfile, "FROM alpine").unwrap();
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // Only request "desktop" - duplicates in "base" should be ignored
+    let result = discovery.validate_no_duplicate_stages(&["desktop".to_string()]);
+
+    assert!(
+        result.is_ok(),
+        "Unrequested duplicates should not cause error"
+    );
+}
+
+#[test]
+fn test_multiple_ambiguous_stages_all_reported() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create duplicates for "base"
+    let base_root = temp_dir.path().join("Containerfile.base");
+    fs::write(&base_root, "FROM alpine").unwrap();
+    let base_subdir = temp_dir.path().join("base");
+    fs::create_dir_all(&base_subdir).unwrap();
+    fs::write(base_subdir.join("Containerfile.base"), "FROM alpine").unwrap();
+
+    // Create duplicates for "desktop"
+    let desktop_root = temp_dir.path().join("Containerfile.desktop");
+    fs::write(&desktop_root, "FROM alpine").unwrap();
+    let desktop_subdir = temp_dir.path().join("desktop");
+    fs::create_dir_all(&desktop_subdir).unwrap();
+    fs::write(desktop_subdir.join("Containerfile.desktop"), "FROM alpine").unwrap();
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // Request both ambiguous stages
+    let result =
+        discovery.validate_no_duplicate_stages(&["base".to_string(), "desktop".to_string()]);
+
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+
+    // Both stages should be mentioned in the error
+    assert!(
+        error_msg.contains("base"),
+        "Expected 'base' in error: {error_msg}"
+    );
+    assert!(
+        error_msg.contains("desktop"),
+        "Expected 'desktop' in error: {error_msg}"
+    );
+}
+
+#[test]
+fn test_duplicate_with_group_stage_syntax() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create duplicates for group "mygroup"
+    let root_containerfile = temp_dir.path().join("Containerfile.mygroup");
+    fs::write(
+        &root_containerfile,
+        "FROM alpine AS build\nFROM alpine AS test",
+    )
+    .unwrap();
+
+    let subdir = temp_dir.path().join("mygroup");
+    fs::create_dir_all(&subdir).unwrap();
+    let subdir_containerfile = subdir.join("Containerfile.mygroup");
+    fs::write(
+        &subdir_containerfile,
+        "FROM alpine AS build\nFROM alpine AS test",
+    )
+    .unwrap();
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // Request using group:stage syntax - the GROUP is "mygroup", so duplicate check applies
+    // validate_stages parses "mygroup:build" -> group="mygroup"
+    let stages = vec!["mygroup:build".to_string()];
+    let result = discovery.validate_stages(&stages);
+
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("Ambiguous") || error_msg.contains("mygroup"),
+        "Expected duplicate detection for group: {error_msg}"
+    );
+}
+
+#[test]
+fn test_find_containerfile_multiple_matches_still_works() {
+    // This test verifies that the existing build path still works
+    // (picks deepest match) even with duplicates present.
+    // The duplicate detection is in validation, not in find_containerfile.
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create multiple potential matches at different nesting levels
+    let level1 = temp_dir.path().join("base");
+    fs::create_dir_all(&level1).unwrap();
+    fs::write(
+        level1.join("Containerfile.base"),
+        "FROM alpine\nRUN echo 'level1'",
+    )
+    .unwrap();
+
+    let level2 = temp_dir.path().join("deeper").join("base");
+    fs::create_dir_all(&level2).unwrap();
+    fs::write(
+        level2.join("Containerfile.base"),
+        "FROM alpine\nRUN echo 'level2'",
+    )
+    .unwrap();
+
+    let config = create_discovery_config(&temp_dir);
+    let discovery = ContainerfileDiscovery::new(&config);
+
+    // find_containerfile should still return a result (picks one)
+    let result = discovery.find_containerfile("base");
+    assert!(
+        result.is_ok(),
+        "Build path should still find a containerfile"
+    );
+    assert!(result.unwrap().ends_with("Containerfile.base"));
+}
