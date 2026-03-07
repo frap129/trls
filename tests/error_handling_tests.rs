@@ -38,6 +38,8 @@ fn create_error_test_config(temp_dir: &TempDir) -> TrellisConfig {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     }
 }
 
@@ -153,7 +155,10 @@ fn test_app_with_corrupted_config() {
     fs::write(&config_path, "invalid toml [[[").unwrap();
 
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -347,7 +352,10 @@ fn test_app_with_invalid_stages_directory() {
     );
 
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test".to_string()),
         podman_build_cache: None,
         auto_clean: false,

@@ -17,7 +17,10 @@ use trellis::{
 
 fn create_test_cli() -> Cli {
     Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -55,6 +58,8 @@ fn create_test_config(temp_dir: &TempDir) -> TrellisConfig {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     }
 }
 
@@ -322,7 +327,10 @@ fn test_find_containerfile_recursive_search() {
 fn test_trellis_app_creation() {
     let temp_dir = TempDir::new().unwrap();
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -351,7 +359,10 @@ fn test_auto_clean_config() {
 
     // Test CLI override of auto-clean
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: true,
@@ -430,6 +441,8 @@ fn test_rootfs_base_functionality_first_stage() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -464,6 +477,8 @@ fn test_rootfs_base_functionality_subsequent_stages() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -497,6 +512,8 @@ fn test_rootfs_base_with_default_scratch() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -537,6 +554,8 @@ fn test_rootfs_base_with_custom_images() {
             quiet: false,
             non_interactive: false,
             dry_run: false,
+            resume: false,
+            force_resume: false,
         };
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -572,7 +591,10 @@ rootfs_base = "ubuntu:22.04"
 
     // Construct Cli with rootfs_base = Some("scratch") (the default value, but explicitly set)
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -617,7 +639,10 @@ rootfs_base = "ubuntu:22.04"
 
     // Construct Cli with rootfs_base = None (absent)
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -662,7 +687,10 @@ fn test_both_absent_falls_through_to_default() {
 
     // Construct Cli with rootfs_base = None (absent)
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -707,7 +735,10 @@ builder_tag = "custom-builder"
 
     // Construct Cli with builder_tag = Some("trellis-builder") (the default value)
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("trellis-builder".to_string()), // Explicitly set to default
         podman_build_cache: None,
         auto_clean: false,
@@ -752,7 +783,10 @@ rootfs_tag = "custom-rootfs"
 
     // Construct Cli with rootfs_tag = Some("trellis-rootfs") (the default value)
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -837,7 +871,10 @@ fn test_non_interactive_flag_propagates_to_config() {
     let temp_dir = TempDir::new().unwrap();
 
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -869,7 +906,10 @@ fn test_interactive_mode_is_default() {
     let temp_dir = TempDir::new().unwrap();
 
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -1047,7 +1087,10 @@ fn test_dry_run_false_for_non_clean_commands() {
     let temp_dir = TempDir::new().unwrap();
 
     let cli = Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,

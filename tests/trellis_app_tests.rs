@@ -37,7 +37,10 @@ fn create_test_cli_with_command(command: Commands) -> Cli {
 #[test]
 fn test_trellis_app_creation_success() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     let app = TrellisApp::new(cli);
     assert!(app.is_ok());
@@ -46,7 +49,10 @@ fn test_trellis_app_creation_success() {
 #[test]
 fn test_trellis_app_with_custom_executor() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor);
@@ -58,7 +64,10 @@ fn test_build_command_execution() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -144,7 +153,10 @@ fn test_build_with_empty_stages_fails() {
 
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec![]; // Empty stages should fail
@@ -190,7 +202,10 @@ fn test_build_with_command_failure() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let executor = Arc::new(MockScenarios::build_failures());
@@ -210,7 +225,10 @@ fn test_build_with_missing_containerfiles() {
     let temp_dir = TempDir::new().unwrap();
     // Don't create any containerfiles
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
@@ -227,7 +245,10 @@ fn test_build_with_missing_containerfiles() {
 fn test_configuration_validation_integration() {
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.builder_tag = Some("test-rootfs".to_string()); // Same as rootfs_tag - should fail validation
     cli.rootfs_tag = Some("test-rootfs".to_string());
@@ -247,7 +268,10 @@ fn test_multi_stage_build_success() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
 
@@ -263,7 +287,10 @@ fn test_auto_clean_integration() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.auto_clean = true;
 
@@ -287,7 +314,10 @@ fn test_cache_configuration_applied() {
     let pacman_cache = temp_dir.path().join("pacman");
     let aur_cache = temp_dir.path().join("aur");
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.pacman_cache = Some(pacman_cache.clone());
@@ -305,7 +335,10 @@ fn test_extra_contexts_and_mounts() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.extra_contexts = vec!["context1=/tmp".to_string()];
     cli.extra_mounts = vec!["mount1=/opt".to_string().into()];
@@ -322,7 +355,10 @@ fn test_custom_rootfs_base() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_base = Some("fedora:39".to_string());
 
@@ -343,7 +379,10 @@ fn test_build_command_with_quiet_flag() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build);
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true; // Test CLI quiet flag

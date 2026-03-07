@@ -79,7 +79,14 @@ pub enum Commands {
     /// (Re-)Build pacstrap container that's used by the other commands
     BuildBuilder,
     /// Build all requested stages from files in --stages-dir
-    Build,
+    Build {
+        /// Resume a previously failed or interrupted build from the latest valid checkpoint
+        #[arg(long)]
+        resume: bool,
+        /// Force resume even when the checkpoint is stale or potentially unsafe
+        #[arg(long)]
+        force_resume: bool,
+    },
     /// Remove unused container images
     Clean {
         /// Preview cleanup without removing anything

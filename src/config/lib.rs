@@ -80,6 +80,8 @@ pub struct TrellisConfig {
     pub quiet: bool,
     pub non_interactive: bool,
     pub dry_run: bool,
+    pub resume: bool,
+    pub force_resume: bool,
 }
 
 impl TrellisConfig {
@@ -169,6 +171,8 @@ impl TrellisConfig {
             quiet: cli.quiet,
             non_interactive: cli.non_interactive,
             dry_run: false,
+            resume: false,
+            force_resume: false,
         };
 
         // Validate the complete configuration

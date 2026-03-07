@@ -161,6 +161,8 @@ mod tests {
             quiet: false,
             non_interactive: false,
             dry_run: false,
+            resume: false,
+            force_resume: false,
         };
         (config, temp_dir)
     }

@@ -14,7 +14,10 @@ use trellis::{
 
 fn create_minimal_cli() -> Cli {
     Cli {
-        command: Commands::Build,
+        command: Commands::Build {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,
@@ -54,6 +57,8 @@ fn test_missing_containerfile_error() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -128,6 +133,8 @@ fn test_nonexistent_cache_directory_parent() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     // This test validates that the cache directory creation logic
@@ -174,6 +181,8 @@ fn test_containerfile_discovery_with_symlinks() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -242,6 +251,8 @@ fn test_readonly_cache_directory() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     // The builder should detect the readonly cache directory
@@ -280,6 +291,8 @@ fn test_image_filtering_logic() {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

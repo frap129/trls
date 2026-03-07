@@ -101,6 +101,14 @@ impl TrellisApp {
         if let Commands::Clean { dry_run } = &command {
             config.dry_run = *dry_run;
         }
+        if let Commands::Build {
+            resume,
+            force_resume,
+        } = &command
+        {
+            config.resume = *resume;
+            config.force_resume = *force_resume;
+        }
         let executor = Arc::new(RealCommandExecutor::new());
 
         Ok(TrellisApp {
@@ -117,6 +125,14 @@ impl TrellisApp {
         let mut config = TrellisConfig::new(cli)?;
         if let Commands::Clean { dry_run } = &command {
             config.dry_run = *dry_run;
+        }
+        if let Commands::Build {
+            resume,
+            force_resume,
+        } = &command
+        {
+            config.resume = *resume;
+            config.force_resume = *force_resume;
         }
 
         Ok(TrellisApp {
@@ -145,7 +161,7 @@ impl TrellisApp {
 
         match &self.command {
             Commands::BuildBuilder => trellis.build_builder_container(),
-            Commands::Build => trellis.build_rootfs_container(),
+            Commands::Build { .. } => trellis.build_rootfs_container(),
             Commands::Run { args } => trellis.run_rootfs_container(args),
             Commands::Clean { .. } => trellis.clean(),
             Commands::Update => trellis.update(),

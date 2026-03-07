@@ -30,6 +30,8 @@ fn create_runner_config(temp_dir: &TempDir) -> TrellisConfig {
         quiet: false,
         non_interactive: false,
         dry_run: false,
+        resume: false,
+        force_resume: false,
     }
 }
 
