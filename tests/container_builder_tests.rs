@@ -32,6 +32,7 @@ fn create_builder_config(temp_dir: &TempDir) -> TrellisConfig {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     }
 }
 
@@ -495,4 +496,42 @@ fn test_containerfile_validation_before_build() {
         .unwrap_err()
         .to_string()
         .contains("Missing required containerfiles"));
+}
+
+#[test]
+fn test_ambiguous_requested_stages_fail_before_any_build_execution() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base"]);
+    common::setup_nested_containerfiles(&temp_dir, &[("base", "base")]);
+
+    let config = create_builder_config(&temp_dir);
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor.expect_podman_build().times(0);
+    mock_executor.expect_podman_build_streaming().times(0);
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string()];
+
+    let result =
+        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+
+    assert!(result.is_err());
+
+    let error = result.unwrap_err().to_string();
+    let flat_path = temp_dir.path().join("Containerfile.base");
+    let nested_path = temp_dir.path().join("base").join("Containerfile.base");
+
+    assert!(
+        error.contains("Ambiguous stage definition for 'base'"),
+        "expected ambiguous stage error, got: {error}"
+    );
+    assert!(
+        error.contains(&flat_path.display().to_string()),
+        "expected flat duplicate path in error, got: {error}"
+    );
+    assert!(
+        error.contains(&nested_path.display().to_string()),
+        "expected nested duplicate path in error, got: {error}"
+    );
 }

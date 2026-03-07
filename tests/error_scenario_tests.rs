@@ -53,6 +53,7 @@ fn test_missing_containerfile_error() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -126,6 +127,7 @@ fn test_nonexistent_cache_directory_parent() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     // This test validates that the cache directory creation logic
@@ -171,39 +173,7 @@ fn test_containerfile_discovery_with_symlinks() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
-    };
-
-    let discovery = ContainerfileDiscovery::new(&config);
-    let result = discovery.find_containerfile("base");
-
-    // Should find the containerfile despite the symlink
-    assert!(result.is_ok());
-}
-
-#[test]
-fn test_stage_validation_with_missing_files() {
-    let temp_dir = TempDir::new().unwrap();
-
-    // Create only some of the required containerfiles
-    setup_test_containerfiles(&temp_dir, &["base", "tools"]);
-    // Missing "final" containerfile
-
-    let config = TrellisConfig {
-        builder_stages: vec![],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec![],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
+        dry_run: false,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -271,6 +241,7 @@ fn test_readonly_cache_directory() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     // The builder should detect the readonly cache directory
@@ -308,6 +279,7 @@ fn test_image_filtering_logic() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

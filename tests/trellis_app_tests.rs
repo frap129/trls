@@ -109,7 +109,7 @@ fn test_clean_command_execution() {
 
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Clean);
+    let mut cli = create_test_cli_with_command(Commands::Clean { dry_run: false });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 

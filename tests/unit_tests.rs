@@ -54,6 +54,7 @@ fn create_test_config(temp_dir: &TempDir) -> TrellisConfig {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     }
 }
 
@@ -428,6 +429,7 @@ fn test_rootfs_base_functionality_first_stage() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -461,6 +463,7 @@ fn test_rootfs_base_functionality_subsequent_stages() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -493,6 +496,7 @@ fn test_rootfs_base_with_default_scratch() {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -532,6 +536,7 @@ fn test_rootfs_base_with_custom_images() {
             hooks_dir: None,
             quiet: false,
             non_interactive: false,
+            dry_run: false,
         };
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());

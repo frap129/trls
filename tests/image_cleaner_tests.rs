@@ -26,6 +26,7 @@ fn create_cleaner_config(temp_dir: &TempDir) -> TrellisConfig {
         hooks_dir: None,
         quiet: false,
         non_interactive: false,
+        dry_run: false,
     }
 }
 

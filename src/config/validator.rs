@@ -160,6 +160,7 @@ mod tests {
             hooks_dir: None,
             quiet: false,
             non_interactive: false,
+            dry_run: false,
         };
         (config, temp_dir)
     }
