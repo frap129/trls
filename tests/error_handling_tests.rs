@@ -61,7 +61,7 @@ fn test_builder_with_invalid_containerfile_content() {
 
     let stages = vec!["invalid".to_string()];
     let result =
-        builder.build_multistage_container("test", "test-tag", &stages, BuildType::Builder);
+        builder.build_multistage_container("test", "test-tag", &stages, BuildType::Builder, None);
     assert!(result.is_err());
 }
 
@@ -249,8 +249,13 @@ fn test_builder_with_extremely_long_stage_names() {
             let builder = ContainerBuilder::new(&config, executor);
 
             let stages = vec![long_name];
-            let _result =
-                builder.build_multistage_container("test", "test-tag", &stages, BuildType::Builder);
+            let _result = builder.build_multistage_container(
+                "test",
+                "test-tag",
+                &stages,
+                BuildType::Builder,
+                None,
+            );
             // Should handle long names (may succeed or fail depending on system limits)
             // but shouldn't panic
         }
@@ -440,7 +445,7 @@ fn test_resource_cleanup_on_early_exit() {
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
     let result =
-        builder.build_multistage_container("test", "test-tag", &stages, BuildType::Builder);
+        builder.build_multistage_container("test", "test-tag", &stages, BuildType::Builder, None);
 
     // Should fail early due to validation but not leave resources hanging
     assert!(result.is_err());

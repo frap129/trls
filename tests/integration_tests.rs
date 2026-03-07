@@ -493,3 +493,154 @@ fn test_clean_non_interactive_does_not_hang() {
         "Process should complete with exit code, not hang"
     );
 }
+
+// ============================================================================
+// RESUME-01/RESUME-02/RESUME-03 Integration Tests: --resume and --force-resume flags
+// These tests verify that the resume flags are accepted and visible in help
+// ============================================================================
+
+/// Test that --resume flag is accepted by the build subcommand.
+#[test]
+fn test_build_resume_flag_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build")
+        .arg("--resume");
+
+    // The command should fail because no images exist, but CLI parsing should succeed
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --resume being unknown
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --resume to be accepted, got: {stderr_str}"
+    );
+}
+
+/// Test that --force-resume flag is accepted by the build subcommand.
+#[test]
+fn test_build_force_resume_flag_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build")
+        .arg("--force-resume");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --force-resume being unknown
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --force-resume to be accepted, got: {stderr_str}"
+    );
+}
+
+/// Test that --resume without --force-resume doesn't accidentally enable force.
+#[test]
+fn test_build_resume_without_force_resume() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build")
+        .arg("--resume");
+
+    // Should fail because no completed stages exist and we're not forcing
+    let output = cmd.output().unwrap();
+    assert!(
+        !output.status.success(),
+        "Resume without checkpoints should fail"
+    );
+
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+    // Error should mention no completed stages or missing containerfiles
+    assert!(
+        stderr_str.contains("No completed stages")
+            || stderr_str.contains("Missing required containerfiles"),
+        "Expected 'No completed stages' or 'Missing required containerfiles', got: {stderr_str}"
+    );
+}
+
+/// Test that `trls build --help` shows --resume and --force-resume in the help output.
+#[test]
+fn test_build_help_shows_resume_flags() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("build").arg("--help");
+
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--resume"))
+        .stdout(predicate::str::contains("--force-resume"));
+}
+
+/// Test that both --resume and --force-resume work together.
+#[test]
+fn test_build_resume_and_force_resume_together() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build")
+        .arg("--resume")
+        .arg("--force-resume");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // All flags should be accepted together
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected all flags to be accepted together, got: {stderr_str}"
+    );
+
+    // Process should complete (not hang)
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code"
+    );
+}
+
+/// Test that --non-interactive works with resume flags.
+#[test]
+fn test_non_interactive_with_resume() {
+    use std::time::Duration;
+
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--non-interactive")
+        .arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("build")
+        .arg("--resume");
+
+    // Should fail but not hang waiting for stdin
+    let output = cmd
+        .timeout(Duration::from_secs(10))
+        .output()
+        .expect("Process should complete within timeout");
+
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code, not hang"
+    );
+}

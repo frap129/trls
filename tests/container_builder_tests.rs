@@ -113,8 +113,13 @@ fn test_build_single_stage_container_impl(variation: TestVariation) {
 
     let builder = ContainerBuilder::new(&config, executor);
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -147,8 +152,13 @@ fn test_build_single_stage_container_failure_impl(variation: TestVariation) {
 
     let builder = ContainerBuilder::new(&config, executor);
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_err());
     assert!(result
         .unwrap_err()
@@ -186,8 +196,13 @@ fn test_build_multistage_container_impl(variation: TestVariation) {
 
     let builder = ContainerBuilder::new(&config, executor);
     let stages = vec!["base".to_string(), "final".to_string()];
-    let result =
-        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -211,8 +226,13 @@ fn test_build_with_missing_containerfile() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["missing".to_string()];
-    let result =
-        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None,
+    );
     assert!(result.is_err());
     assert!(result
         .unwrap_err()
@@ -228,8 +248,13 @@ fn test_build_with_empty_stages() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec![];
-    let result =
-        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None,
+    );
     assert!(result.is_ok()); // Empty stages should be allowed at builder level
 }
 
@@ -243,8 +268,13 @@ fn test_build_with_command_failure() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_err());
 }
 
@@ -259,8 +289,13 @@ fn test_build_with_multistage_syntax() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["gpu:base".to_string(), "gpu:cuda".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     // Multistage discovery is now fixed - both stages use the same Containerfile.gpu
     assert!(result.is_ok());
 }
@@ -277,8 +312,13 @@ fn test_build_with_cache_disabled() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -294,8 +334,13 @@ fn test_build_with_cache_enabled() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -311,8 +356,13 @@ fn test_build_with_extra_contexts() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -331,8 +381,13 @@ fn test_build_with_extra_mounts() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -348,8 +403,13 @@ fn test_build_with_pacman_cache() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -365,8 +425,13 @@ fn test_build_with_aur_cache() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -383,8 +448,13 @@ fn test_build_with_both_caches() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -419,8 +489,13 @@ fn test_build_stage_tagging_single_stage() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "final-tag", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "final-tag",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_ok());
 }
 
@@ -435,7 +510,7 @@ fn test_build_stage_tagging_multi_stage() {
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
     let result =
-        builder.build_multistage_container("stage", "final-tag", &stages, BuildType::Rootfs);
+        builder.build_multistage_container("stage", "final-tag", &stages, BuildType::Rootfs, None);
     assert!(result.is_ok());
 }
 
@@ -449,8 +524,13 @@ fn test_build_stage_tagging_multistage_syntax() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["gpu:base".to_string(), "gpu:cuda".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "final-tag", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "final-tag",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     // Multistage discovery is now fixed - both stages use the same Containerfile.gpu
     assert!(result.is_ok());
 }
@@ -471,8 +551,13 @@ fn test_build_error_propagation() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string()];
-    let result =
-        builder.build_multistage_container("builder", "test-builder", &stages, BuildType::Builder);
+    let result = builder.build_multistage_container(
+        "builder",
+        "test-builder",
+        &stages,
+        BuildType::Builder,
+        None,
+    );
     assert!(result.is_err());
     assert!(result
         .unwrap_err()
@@ -491,8 +576,13 @@ fn test_containerfile_validation_before_build() {
     let builder = ContainerBuilder::new(&config, executor);
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
-    let result =
-        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None,
+    );
     assert!(result.is_err());
     assert!(result
         .unwrap_err()
@@ -515,8 +605,13 @@ fn test_ambiguous_requested_stages_fail_before_any_build_execution() {
     let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
     let stages = vec!["base".to_string()];
 
-    let result =
-        builder.build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs);
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None,
+    );
 
     assert!(result.is_err());
 

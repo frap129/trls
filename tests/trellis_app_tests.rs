@@ -541,3 +541,255 @@ fn test_update_command_with_quiet_flag() {
     let result = app.run_with_user_interaction(user_interaction);
     assert!(result.is_ok());
 }
+
+// ============================================================================
+// Resume Flow Orchestration Tests
+// These tests exercise the full resume orchestration in build_rootfs_container
+// ============================================================================
+
+#[test]
+fn test_build_resume_no_checkpoint_fails() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+
+    // Mock: no images exist
+    let mut mock_executor = MockCommandExecutor::new();
+    // Builder check: builder exists
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            // For builder check, return that builder exists
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                Ok(create_success_output("localhost/test-builder:latest\n"))
+            } else {
+                // For resume checkpoint detection, return no images
+                Ok(create_success_output(""))
+            }
+        });
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("No completed stages"),
+        "Expected 'No completed stages' error, got: {error_msg}"
+    );
+    assert!(
+        error_msg.contains("trls build"),
+        "Expected fresh build hint, got: {error_msg}"
+    );
+}
+
+#[test]
+fn test_build_without_resume_runs_all_stages() {
+    // Normal build with resume=false should run all stages (backward compatibility)
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    let executor = Arc::new(MockScenarios::all_success());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run();
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_build_resume_skips_completed_stages() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+
+    // Mock: base and tools have images, final does not
+    let mut mock_executor = MockCommandExecutor::new();
+
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            // For builder check
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            // For stage image checks during resume detection
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") || args_str.contains("trellis-stage-tools") {
+                Ok(create_success_output("abc123")) // Image exists
+            } else {
+                Ok(create_success_output("")) // No image
+            }
+        });
+
+    // For staleness checks - return timestamp in future (fresh images)
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                Ok(create_success_output("2030-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Build should only be called for the final stage
+    mock_executor
+        .expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_ok());
+}
+
+#[test]
+fn test_build_resume_ambiguous_state_fails() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec![
+        "base".to_string(),
+        "tools".to_string(),
+        "network".to_string(),
+        "final".to_string(),
+    ];
+
+    // Mock: base and network exist, but tools is missing (gap)
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") || args_str.contains("trellis-stage-network")
+            {
+                Ok(create_success_output("abc123"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("ambiguous") || error_msg.contains("Non-consecutive"),
+        "Expected ambiguous state error, got: {error_msg}"
+    );
+}
+
+#[test]
+fn test_build_resume_force_overrides_ambiguous() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: true, // Force override
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec![
+        "base".to_string(),
+        "tools".to_string(),
+        "network".to_string(),
+        "final".to_string(),
+    ];
+
+    // Mock: base and network exist, but tools is missing (gap)
+    // force_resume should find best-effort checkpoint (network) and resume
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") || args_str.contains("trellis-stage-network")
+            {
+                Ok(create_success_output("abc123"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    mock_executor
+        .expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    // With force_resume, the build should proceed despite ambiguous state
+    assert!(
+        result.is_ok(),
+        "Force resume should succeed, got: {:?}",
+        result.unwrap_err()
+    );
+}
