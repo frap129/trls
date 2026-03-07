@@ -29,6 +29,7 @@ pub enum OwnershipConfidence {
 
 /// Category of Trellis artifact.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::enum_variant_names)] // Names are intentionally descriptive
 pub enum ArtifactCategory {
     BuilderImage,
     StageImage,
