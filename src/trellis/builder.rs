@@ -2,7 +2,7 @@ use anyhow::{anyhow, Context, Result};
 use std::{fs, sync::Arc};
 
 use super::{
-    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery,
+    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery, errors,
     executor::CommandExecutor,
 };
 use crate::config::TrellisConfig;
@@ -255,19 +255,19 @@ impl<'a> ContainerBuilder<'a> {
                     .with_context(|| format!("Failed to build stage: {build_stage}"))?;
 
                 if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(anyhow!("Podman build failed with exit code: {:?}. Error: {}. Check podman logs for details. Ensure sufficient disk space and proper permissions.", output.status.code(), stderr));
+                    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+                    return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
                 }
                 output.status.success()
             } else {
                 // Use streaming execution to show live output
-                let status = self
+                let (status, stderr) = self
                     .executor
                     .podman_build_streaming(&build_args)
                     .with_context(|| format!("Failed to build stage: {build_stage}"))?;
 
                 if !status.success() {
-                    return Err(anyhow!("Podman build failed with exit code: {:?}. Check podman logs for details. Ensure sufficient disk space and proper permissions.", status.code()));
+                    return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
                 }
                 status.success()
             };

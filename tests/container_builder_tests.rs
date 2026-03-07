@@ -160,10 +160,7 @@ fn test_build_single_stage_container_failure_impl(variation: TestVariation) {
         None,
     );
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman build failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -545,7 +542,7 @@ fn test_build_error_propagation() {
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
         .expect_podman_build_streaming()
-        .returning(|_| Ok(common::mocks::create_failure_status()));
+        .returning(|_| Ok(common::mocks::create_failure_streaming("Build failed")));
 
     let executor = Arc::new(mock_executor);
     let builder = ContainerBuilder::new(&config, executor);
@@ -559,10 +556,7 @@ fn test_build_error_propagation() {
         None,
     );
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman build failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -668,13 +662,13 @@ fn test_base_image_override_used_for_first_stage() {
                 None => false,
             }
         }))
-        .returning(|_| Ok(common::mocks::create_success_status()));
+        .returning(|_| Ok(common::mocks::create_success_streaming()));
 
     // Second build (final) should use the previous stage tag
     mock_executor
         .expect_podman_build_streaming()
         .times(1)
-        .returning(|_| Ok(common::mocks::create_success_status()));
+        .returning(|_| Ok(common::mocks::create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let builder = ContainerBuilder::new(&config, executor);
@@ -721,7 +715,7 @@ fn test_no_override_uses_rootfs_base() {
                 None => false,
             }
         }))
-        .returning(|_| Ok(common::mocks::create_success_status()));
+        .returning(|_| Ok(common::mocks::create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let builder = ContainerBuilder::new(&config, executor);

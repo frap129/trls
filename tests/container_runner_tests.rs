@@ -149,7 +149,7 @@ fn test_run_container_execution_failure() {
     // But run command fails
     mock_executor
         .expect_podman_run_streaming()
-        .returning(|_| Ok(common::mocks::create_failure_status()));
+        .returning(|_| Ok(common::mocks::create_failure_streaming("Run failed")));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
@@ -157,10 +157,7 @@ fn test_run_container_execution_failure() {
     let args = vec!["echo".to_string(), "hello".to_string()];
     let result = runner.run_container("test-rootfs", &args);
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman run failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 fn test_run_bootc_upgrade_success_impl(variation: TestVariation) {
@@ -227,7 +224,7 @@ fn test_run_container_failure_impl(variation: TestVariation) {
             .returning(|_, _| Ok(create_success_output("Image exists")));
         mock_executor
             .expect_podman_run_streaming()
-            .returning(|_| Ok(create_failure_status()));
+            .returning(|_| Ok(create_failure_streaming("Run failed")));
         Arc::new(mock_executor)
     };
 
@@ -235,10 +232,7 @@ fn test_run_container_failure_impl(variation: TestVariation) {
     let args = vec!["echo".to_string(), "hello".to_string()];
     let result = runner.run_container("test-rootfs", &args);
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman run failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -277,17 +271,14 @@ fn test_run_bootc_upgrade_failure_impl(variation: TestVariation) {
             .with(mockall::predicate::function(|args: &[String]| {
                 args.len() == 1 && args[0] == "upgrade"
             }))
-            .returning(|_| Ok(create_failure_status()));
+            .returning(|_| Ok(create_failure_streaming("Upgrade error")));
     }
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
     let result = runner.run_bootc_upgrade();
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("bootc upgrade failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -344,17 +335,14 @@ fn test_run_bootc_upgrade_upgrade_failure() {
         .with(mockall::predicate::function(|args: &[String]| {
             args.len() == 1 && args[0] == "upgrade"
         }))
-        .returning(|_| Ok(create_failure_status()));
+        .returning(|_| Ok(create_failure_streaming("Upgrade error")));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
 
     let result = runner.run_bootc_upgrade();
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("bootc upgrade failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -406,7 +394,7 @@ fn test_container_validation_success() {
 
     mock_executor
         .expect_podman_run_streaming()
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
@@ -459,7 +447,7 @@ fn test_bootc_validation_success() {
 
     mock_executor
         .expect_bootc_streaming()
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
@@ -519,7 +507,7 @@ fn test_run_container_with_localhost_prefix() {
         .with(mockall::predicate::function(|args: &[String]| {
             args.iter().any(|arg| arg.starts_with("localhost/"))
         }))
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
@@ -610,7 +598,7 @@ fn test_runner_omits_it_flag_when_non_interactive() {
             // In non-interactive mode, -it should NOT be in the args
             !args.contains(&"-it".to_string())
         })
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);
@@ -641,7 +629,7 @@ fn test_runner_includes_it_flag_when_interactive() {
             // In interactive mode (default), -it SHOULD be in the args
             args.contains(&"-it".to_string())
         })
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let runner = ContainerRunner::new(&config, executor);

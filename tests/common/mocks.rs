@@ -87,13 +87,13 @@ mock! {
 
     impl CommandExecutor for CommandExecutor {
         fn podman_build(&self, args: &[String]) -> Result<Output>;
-        fn podman_build_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+        fn podman_build_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn podman_run(&self, args: &[String]) -> Result<Output>;
-        fn podman_run_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+        fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn podman_images(&self, args: &[String]) -> Result<Output>;
         fn podman_rmi(&self, args: &[String]) -> Result<Output>;
         fn bootc(&self, args: &[String]) -> Result<Output>;
-        fn bootc_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+        fn bootc_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn execute(&self, command: &str, args: &[String]) -> Result<Output>;
     }
 }
@@ -253,6 +253,11 @@ pub fn create_success_status() -> ExitStatus {
     }
 }
 
+/// Helper function to create success status with empty stderr for streaming methods.
+pub fn create_success_streaming() -> (ExitStatus, String) {
+    (create_success_status(), String::new())
+}
+
 /// Helper function to create failure exit status.
 pub fn create_failure_status() -> ExitStatus {
     #[cfg(unix)]
@@ -265,6 +270,11 @@ pub fn create_failure_status() -> ExitStatus {
         // For non-Unix systems
         std::process::Command::new("false").status().unwrap()
     }
+}
+
+/// Helper function to create failure status with stderr for streaming methods.
+pub fn create_failure_streaming(stderr: &str) -> (ExitStatus, String) {
+    (create_failure_status(), stderr.to_string())
 }
 
 /// Format mock images for podman images output.
@@ -338,7 +348,7 @@ impl MockScenarios {
         // Accept any podman build streaming command (multiple times)
         mock.expect_podman_build_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         // Accept any podman run command (multiple times)
         mock.expect_podman_run()
@@ -348,7 +358,7 @@ impl MockScenarios {
         // Accept any podman run streaming command (multiple times)
         mock.expect_podman_run_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         // Accept any podman images command (multiple times)
         // Return appropriate format based on the arguments
@@ -391,18 +401,10 @@ impl MockScenarios {
             }
         });
 
-        // Accept streaming methods
-        mock.expect_podman_build_streaming()
-            .times(..)
-            .returning(|_| Ok(create_success_status()));
-
-        mock.expect_podman_run_streaming()
-            .times(..)
-            .returning(|_| Ok(create_success_status()));
-
+        // Accept bootc streaming (returns tuple with status and empty stderr)
         mock.expect_bootc_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         mock
     }
@@ -416,10 +418,10 @@ impl MockScenarios {
             .times(..)
             .returning(|_| Ok(create_failure_output("Build failed")));
 
-        // Accept podman build streaming and return failure
+        // Accept podman build streaming and return failure (with stderr)
         mock.expect_podman_build_streaming()
             .times(..)
-            .returning(|_| Ok(create_failure_status()));
+            .returning(|_| Ok((create_failure_status(), "Build failed".to_string())));
 
         // Accept other commands with flexible expectations
         mock.expect_podman_run()
@@ -428,7 +430,7 @@ impl MockScenarios {
 
         mock.expect_podman_run_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         mock.expect_podman_images().times(..).returning(|args| {
             // Check if this is a builder container existence check
@@ -461,7 +463,7 @@ impl MockScenarios {
 
         mock.expect_bootc_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         mock.expect_execute().times(..).returning(|command, args| {
             if command == "podman" && args.len() >= 2 && args[0] == "image" && args[1] == "exists" {
@@ -492,7 +494,7 @@ impl MockScenarios {
 
         mock.expect_podman_build_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         // Accept any podman run command (multiple times)
         mock.expect_podman_run()
@@ -501,7 +503,7 @@ impl MockScenarios {
 
         mock.expect_podman_run_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         // Return multiple images for cleanup and handle builder container check
         mock.expect_podman_images()
@@ -545,7 +547,7 @@ impl MockScenarios {
 
         mock.expect_bootc_streaming()
             .times(..)
-            .returning(|_| Ok(create_success_status()));
+            .returning(|_| Ok((create_success_status(), String::new())));
 
         mock
     }

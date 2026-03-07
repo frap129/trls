@@ -54,7 +54,7 @@ fn test_builder_with_invalid_containerfile_content() {
     let config = create_error_test_config(&temp_dir);
     let mut mock = MockCommandExecutor::new();
     mock.expect_podman_build_streaming()
-        .returning(|_| Ok(create_failure_status()));
+        .returning(|_| Ok(create_failure_streaming("Build failed")));
 
     let executor = Arc::new(mock);
     let builder = ContainerBuilder::new(&config, executor);
@@ -243,7 +243,7 @@ fn test_builder_with_extremely_long_stage_names() {
             // Create mock that expects the long stage name
             let mut mock = MockCommandExecutor::new();
             mock.expect_podman_build_streaming()
-                .returning(|_| Ok(create_success_status()));
+                .returning(|_| Ok(create_success_streaming()));
 
             let executor = Arc::new(mock);
             let builder = ContainerBuilder::new(&config, executor);
@@ -330,7 +330,7 @@ fn test_runner_with_extremely_long_arguments() {
     mock.expect_execute()
         .returning(|_, _| Ok(create_success_output("Image exists")));
     mock.expect_podman_run_streaming()
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock);
     let runner = ContainerRunner::new(&config, executor);

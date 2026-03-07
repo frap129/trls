@@ -246,10 +246,7 @@ fn test_build_rootfs_container_failure_impl(variation: TestVariation) {
     let trellis = Trellis::new(&config, executor, user_interaction);
     let result = trellis.build_rootfs_container();
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman build failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -284,7 +281,7 @@ fn test_run_rootfs_container_failure_impl(variation: TestVariation) {
             .returning(|_, _| Ok(create_success_output("Image exists")));
         mock_executor
             .expect_podman_run_streaming()
-            .returning(|_| Ok(create_failure_status()));
+            .returning(|_| Ok(create_failure_streaming("Run failed")));
         Arc::new(mock_executor)
     };
 
@@ -293,10 +290,7 @@ fn test_run_rootfs_container_failure_impl(variation: TestVariation) {
     let args = vec!["echo".to_string(), "hello".to_string()];
     let result = trellis.run_rootfs_container(&args);
     assert!(result.is_err());
-    assert!(result
-        .unwrap_err()
-        .to_string()
-        .contains("Podman run failed"));
+    assert!(result.unwrap_err().to_string().contains("[trls error]"));
 }
 
 #[test]
@@ -529,7 +523,7 @@ fn test_error_propagation_from_cleaner() {
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
         .expect_podman_build_streaming()
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
     mock_executor
         .expect_podman_images()
         .returning(|_| Err(anyhow::anyhow!("Images command failed")));
@@ -604,7 +598,7 @@ fn test_update_failure_in_bootc_phase() {
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
         .expect_podman_build_streaming()
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
     mock_executor.expect_podman_images().returning(|args| {
         if args.iter().any(|arg| arg.contains("--filter"))
             && args

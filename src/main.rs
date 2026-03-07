@@ -76,6 +76,15 @@ fn prompt_continue_as_non_root() -> Result<bool> {
 }
 
 fn main() -> Result<()> {
+    // Register signal handler for SIGINT/SIGTERM to exit cleanly.
+    // EXCEPTION TO TRELLIS MESSAGING RULE: Using raw eprintln!() here for
+    // async-signal-safety in the signal handler context.
+    ctrlc::set_handler(move || {
+        eprintln!("====> ERROR: Interrupted");
+        std::process::exit(1);
+    })
+    .expect("Failed to set signal handler");
+
     let cli = Cli::parse();
     let messager = TrellisMessager::new();
 

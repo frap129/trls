@@ -987,7 +987,7 @@ fn test_non_interactive_mode_auto_builds_builder() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
     mock_executor
         .expect_podman_rmi()
         .times(..)

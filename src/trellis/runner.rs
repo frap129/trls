@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use std::sync::Arc;
 
-use super::{common::TrellisMessaging, constants::containers, executor::CommandExecutor};
+use super::{common::TrellisMessaging, constants::containers, errors, executor::CommandExecutor};
 use crate::config::TrellisConfig;
 
 /// Container capabilities enum for type safety.
@@ -111,26 +111,19 @@ impl<'a> ContainerRunner<'a> {
                 .context("Failed to execute podman run command")?;
 
             if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(anyhow!(
-                    "Podman run failed with exit code: {:?}. Error: {}",
-                    output.status.code(),
-                    stderr
-                ));
+                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+                return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
             }
             output.status.success()
         } else {
             // Use streaming execution to show live output
-            let status = self
+            let (status, stderr) = self
                 .executor
                 .podman_run_streaming(&run_args)
                 .context("Failed to execute podman run command")?;
 
             if !status.success() {
-                return Err(anyhow!(
-                    "Podman run failed with exit code: {:?}",
-                    status.code()
-                ));
+                return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
             }
             status.success()
         };
@@ -158,21 +151,24 @@ impl<'a> ContainerRunner<'a> {
                 .context("Failed to execute bootc upgrade")?;
 
             if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(anyhow!("bootc upgrade failed: {stderr}"));
+                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+                return Err(anyhow!(
+                    "{}",
+                    errors::enrich_error("bootc upgrade", &stderr)
+                ));
             }
             output.status.success()
         } else {
             // Use streaming execution to show live output
-            let status = self
+            let (status, stderr) = self
                 .executor
                 .bootc_streaming(&args)
                 .context("Failed to execute bootc upgrade")?;
 
             if !status.success() {
                 return Err(anyhow!(
-                    "bootc upgrade failed with exit code: {:?}",
-                    status.code()
+                    "{}",
+                    errors::enrich_error("bootc upgrade", &stderr)
                 ));
             }
             status.success()

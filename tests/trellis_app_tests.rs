@@ -677,7 +677,7 @@ fn test_build_resume_skips_completed_stages() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
@@ -875,7 +875,7 @@ fn test_build_resume_stale_checkpoint_proceeds_with_force() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     mock_executor
         .expect_podman_build()
@@ -948,7 +948,7 @@ fn test_build_resume_force_overrides_ambiguous() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
@@ -1071,7 +1071,7 @@ fn test_update_resume_success_then_bootc_upgrade() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     mock_executor
         .expect_podman_build()
@@ -1090,7 +1090,7 @@ fn test_update_resume_success_then_bootc_upgrade() {
     mock_executor
         .expect_bootc_streaming()
         .times(1)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     let executor = Arc::new(mock_executor);
     let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
@@ -1153,7 +1153,7 @@ fn test_update_resume_build_fails_no_bootc() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_failure_status()));
+        .returning(|_| Ok(create_failure_streaming("Build failed")));
 
     // bootc should NOT be called at all - update() calls build_rootfs_container() first,
     // and if that fails, bootc upgrade is never reached
@@ -1219,7 +1219,7 @@ fn test_update_force_resume_accepted() {
     mock_executor
         .expect_podman_build_streaming()
         .times(..)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     mock_executor
         .expect_podman_build()
@@ -1238,7 +1238,7 @@ fn test_update_force_resume_accepted() {
     mock_executor
         .expect_bootc_streaming()
         .times(1)
-        .returning(|_| Ok(create_success_status()));
+        .returning(|_| Ok(create_success_streaming()));
 
     // Touch containerfile to make it newer than mock image
     thread::sleep(Duration::from_millis(10));

@@ -4,7 +4,7 @@
 //! command execution, enabling comprehensive testing through mocking.
 
 use anyhow::Result;
-use std::process::{ExitStatus, Output};
+use std::process::{ExitStatus, Output, Stdio};
 
 /// Trait for executing external commands.
 ///
@@ -15,13 +15,19 @@ pub trait CommandExecutor: Send + Sync {
     fn podman_build(&self, args: &[String]) -> Result<Output>;
 
     /// Execute a podman build command with streaming output.
-    fn podman_build_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+    ///
+    /// Returns the exit status and captured stderr. Stdout streams to the terminal
+    /// in real-time, while stderr is captured for error enrichment.
+    fn podman_build_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
 
     /// Execute a podman run command.
     fn podman_run(&self, args: &[String]) -> Result<Output>;
 
     /// Execute a podman run command with streaming output.
-    fn podman_run_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+    ///
+    /// Returns the exit status and captured stderr. Stdout streams to the terminal
+    /// in real-time, while stderr is captured for error enrichment.
+    fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
 
     /// Execute a podman images command.
     fn podman_images(&self, args: &[String]) -> Result<Output>;
@@ -33,7 +39,10 @@ pub trait CommandExecutor: Send + Sync {
     fn bootc(&self, args: &[String]) -> Result<Output>;
 
     /// Execute a bootc command with streaming output.
-    fn bootc_streaming(&self, args: &[String]) -> Result<ExitStatus>;
+    ///
+    /// Returns the exit status and captured stderr. Stdout streams to the terminal
+    /// in real-time, while stderr is captured for error enrichment.
+    fn bootc_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
 
     /// Execute any generic command.
     fn execute(&self, command: &str, args: &[String]) -> Result<Output>;
@@ -63,12 +72,20 @@ impl CommandExecutor for RealCommandExecutor {
         Ok(output)
     }
 
-    fn podman_build_streaming(&self, args: &[String]) -> Result<ExitStatus> {
-        let status = std::process::Command::new("podman")
+    fn podman_build_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)> {
+        let child = std::process::Command::new("podman")
             .arg("build")
             .args(args)
-            .status()?;
-        Ok(status)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        // Print stderr to terminal so user still sees it
+        if !stderr.is_empty() {
+            eprint!("{}", stderr);
+        }
+        Ok((output.status, stderr))
     }
 
     fn podman_run(&self, args: &[String]) -> Result<Output> {
@@ -79,12 +96,20 @@ impl CommandExecutor for RealCommandExecutor {
         Ok(output)
     }
 
-    fn podman_run_streaming(&self, args: &[String]) -> Result<ExitStatus> {
-        let status = std::process::Command::new("podman")
+    fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)> {
+        let child = std::process::Command::new("podman")
             .arg("run")
             .args(args)
-            .status()?;
-        Ok(status)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        // Print stderr to terminal so user still sees it
+        if !stderr.is_empty() {
+            eprint!("{}", stderr);
+        }
+        Ok((output.status, stderr))
     }
 
     fn podman_images(&self, args: &[String]) -> Result<Output> {
@@ -111,12 +136,20 @@ impl CommandExecutor for RealCommandExecutor {
         Ok(output)
     }
 
-    fn bootc_streaming(&self, args: &[String]) -> Result<ExitStatus> {
-        let status = std::process::Command::new("bootc")
+    fn bootc_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)> {
+        let child = std::process::Command::new("bootc")
             .args(args)
             .env("LC_ALL", "C.UTF-8")
-            .status()?;
-        Ok(status)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        // Print stderr to terminal so user still sees it
+        if !stderr.is_empty() {
+            eprint!("{}", stderr);
+        }
+        Ok((output.status, stderr))
     }
 
     fn execute(&self, command: &str, args: &[String]) -> Result<Output> {
