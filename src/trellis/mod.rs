@@ -97,7 +97,10 @@ impl std::fmt::Debug for TrellisApp {
 impl TrellisApp {
     pub fn new(cli: Cli) -> Result<Self> {
         let command = cli.command.clone();
-        let config = TrellisConfig::new(cli)?;
+        let mut config = TrellisConfig::new(cli)?;
+        if let Commands::Clean { dry_run } = &command {
+            config.dry_run = *dry_run;
+        }
         let executor = Arc::new(RealCommandExecutor::new());
 
         Ok(TrellisApp {
@@ -111,7 +114,10 @@ impl TrellisApp {
     #[allow(dead_code)]
     pub fn with_executor(cli: Cli, executor: Arc<dyn CommandExecutor>) -> Result<Self> {
         let command = cli.command.clone();
-        let config = TrellisConfig::new(cli)?;
+        let mut config = TrellisConfig::new(cli)?;
+        if let Commands::Clean { dry_run } = &command {
+            config.dry_run = *dry_run;
+        }
 
         Ok(TrellisApp {
             config,
@@ -141,7 +147,7 @@ impl TrellisApp {
             Commands::BuildBuilder => trellis.build_builder_container(),
             Commands::Build => trellis.build_rootfs_container(),
             Commands::Run { args } => trellis.run_rootfs_container(args),
-            Commands::Clean => trellis.clean(),
+            Commands::Clean { .. } => trellis.clean(),
             Commands::Update => trellis.update(),
         }
     }

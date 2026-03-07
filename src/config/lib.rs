@@ -79,6 +79,7 @@ pub struct TrellisConfig {
     pub hooks_dir: Option<PathBuf>,
     pub quiet: bool,
     pub non_interactive: bool,
+    pub dry_run: bool,
 }
 
 impl TrellisConfig {
@@ -167,6 +168,7 @@ impl TrellisConfig {
             hooks_dir: Self::resolve_hooks_dir(env_config),
             quiet: cli.quiet,
             non_interactive: cli.non_interactive,
+            dry_run: false,
         };
 
         // Validate the complete configuration

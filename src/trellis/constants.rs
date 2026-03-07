@@ -45,6 +45,12 @@ pub mod patterns {
     pub const MAX_SEARCH_DEPTH: usize = 20;
 }
 
+/// Label constants for Trellis image ownership detection
+pub mod labels {
+    /// Label key used to mark images as Trellis-managed
+    pub const TRELLIS_MANAGED_KEY: &str = "io.trellis.managed";
+}
+
 /// Common error messages
 pub mod errors {
     /// No rootfs stages defined error

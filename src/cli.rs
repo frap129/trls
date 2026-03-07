@@ -81,7 +81,11 @@ pub enum Commands {
     /// Build all requested stages from files in --stages-dir
     Build,
     /// Remove unused container images
-    Clean,
+    Clean {
+        /// Preview cleanup without removing anything
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Run cmd in the latest --rootfs-tag container
     Run { args: Vec<String> },
     /// A macro command that runs build and bootc upgrade
