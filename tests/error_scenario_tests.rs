@@ -153,8 +153,8 @@ fn test_containerfile_discovery_with_symlinks() {
     let subdir = temp_dir.path().join("subdir");
     fs::create_dir_all(&subdir).unwrap();
 
-    // Create a real containerfile
-    setup_test_containerfiles(&temp_dir, &["base"]);
+    // Create real containerfiles for both stages that will be validated
+    setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
     // Create a symlink to the same directory (potential cycle)
     #[cfg(unix)]
