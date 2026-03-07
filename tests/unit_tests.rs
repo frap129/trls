@@ -1122,7 +1122,10 @@ fn test_dry_run_false_for_update_command() {
     let temp_dir = TempDir::new().unwrap();
 
     let cli = Cli {
-        command: Commands::Update,
+        command: Commands::Update {
+            resume: false,
+            force_resume: false,
+        },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
         auto_clean: false,

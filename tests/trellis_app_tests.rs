@@ -134,7 +134,10 @@ fn test_update_command_execution() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update);
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: false,
+        force_resume: false,
+    });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -498,7 +501,10 @@ fn test_update_command_with_quiet_flag() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update);
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: false,
+        force_resume: false,
+    });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true;
@@ -953,6 +959,300 @@ fn test_build_resume_force_overrides_ambiguous() {
     assert!(
         result.is_ok(),
         "Force resume should succeed, got: {:?}",
+        result.unwrap_err()
+    );
+}
+
+// ============================================================================
+// RESUME-04: Update Resume Flow Tests
+// These tests exercise resume orchestration in the update command
+// ============================================================================
+
+#[test]
+fn test_update_resume_no_checkpoint_fails() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Mock: builder exists but no stage images exist
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                Ok(create_success_output("localhost/test-builder:latest\n"))
+            } else {
+                // No stage images
+                Ok(create_success_output(""))
+            }
+        });
+
+    // bootc version check should be called to verify bootc exists, but no upgrade since resume fails
+    mock_executor
+        .expect_bootc()
+        .times(0) // No bootc calls - resume fails before update() is reached
+        .returning(|args| {
+            if args.contains(&"--version".to_string()) {
+                Ok(create_success_output("bootc 1.0.0"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err());
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("No completed stages"),
+        "Expected 'No completed stages' error, got: {error_msg}"
+    );
+}
+
+#[test]
+fn test_update_resume_success_then_bootc_upgrade() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Mock: base image exists, tools does not (resume from base, build tools)
+    let mut mock_executor = MockCommandExecutor::new();
+
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") {
+                Ok(create_success_output("abc123"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Staleness checks - fresh timestamps
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                Ok(create_success_output("2030-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Build should be called for remaining stage
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_status()));
+
+    mock_executor
+        .expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+
+    // bootc version check (called once) - upgrade uses bootc_streaming
+    mock_executor.expect_bootc().times(1).returning(|args| {
+        if args.contains(&"--version".to_string()) {
+            Ok(create_success_output("bootc 1.0.0"))
+        } else {
+            panic!("unexpected bootc call with args: {:?}", args)
+        }
+    });
+
+    mock_executor
+        .expect_bootc_streaming()
+        .times(1)
+        .returning(|_| Ok(create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(
+        result.is_ok(),
+        "Update with resume should succeed, got: {:?}",
+        result.unwrap_err()
+    );
+}
+
+#[test]
+fn test_update_resume_build_fails_no_bootc() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: true,
+        force_resume: false,
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Mock: base image exists (checkpoint found)
+    let mut mock_executor = MockCommandExecutor::new();
+
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") {
+                Ok(create_success_output("abc123"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Staleness checks - fresh timestamps
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                Ok(create_success_output("2030-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Build FAILS
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_failure_status()));
+
+    // bootc should NOT be called at all - update() calls build_rootfs_container() first,
+    // and if that fails, bootc upgrade is never reached
+    mock_executor.expect_bootc().times(0);
+    mock_executor.expect_bootc_streaming().times(0);
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err(), "Update should fail when build fails");
+}
+
+#[test]
+fn test_update_force_resume_accepted() {
+    use std::{thread, time::Duration};
+
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: true,
+        force_resume: true, // Force resume to override stale checkpoint
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Mock: base image exists but is stale
+    let mut mock_executor = MockCommandExecutor::new();
+
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") {
+                Ok(create_success_output("abc123"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Staleness checks - OLD timestamps (stale)
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                Ok(create_success_output("2020-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // With force_resume=true, build should proceed
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_status()));
+
+    mock_executor
+        .expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+
+    // bootc version check (called once) - upgrade uses bootc_streaming
+    mock_executor.expect_bootc().times(1).returning(|args| {
+        if args.contains(&"--version".to_string()) {
+            Ok(create_success_output("bootc 1.0.0"))
+        } else {
+            panic!("unexpected bootc call with args: {:?}", args)
+        }
+    });
+
+    mock_executor
+        .expect_bootc_streaming()
+        .times(1)
+        .returning(|_| Ok(create_success_status()));
+
+    // Touch containerfile to make it newer than mock image
+    thread::sleep(Duration::from_millis(10));
+    let containerfile_path = temp_dir.path().join("Containerfile.base");
+    std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(
+        result.is_ok(),
+        "Update with force_resume should succeed despite stale checkpoint, got: {:?}",
         result.unwrap_err()
     );
 }
