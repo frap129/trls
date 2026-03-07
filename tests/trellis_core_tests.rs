@@ -544,7 +544,7 @@ fn test_error_propagation_from_cleaner() {
     assert!(result
         .unwrap_err()
         .to_string()
-        .contains("Failed to list podman images"));
+        .contains("Failed to list labeled podman images"));
 }
 
 #[test]
