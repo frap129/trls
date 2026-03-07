@@ -1,0 +1,22 @@
+---
+source: tests/contract_tests.rs
+info:
+  program: trls
+  args:
+    - run
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Run cmd in the latest --rootfs-tag container
+
+Usage: trls run [ARGS]...
+
+Arguments:
+  [ARGS]...  
+
+Options:
+  -h, --help  Print help
+
+----- stderr -----

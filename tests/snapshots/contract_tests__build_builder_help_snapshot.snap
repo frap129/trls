@@ -1,0 +1,19 @@
+---
+source: tests/contract_tests.rs
+info:
+  program: trls
+  args:
+    - build-builder
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+(Re-)Build pacstrap container that's used by the other commands
+
+Usage: trls build-builder
+
+Options:
+  -h, --help  Print help
+
+----- stderr -----

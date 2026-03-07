@@ -1,0 +1,21 @@
+---
+source: tests/contract_tests.rs
+info:
+  program: trls
+  args:
+    - build
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Build all requested stages from files in --stages-dir
+
+Usage: trls build [OPTIONS]
+
+Options:
+      --resume        Resume a previously failed or interrupted build from the latest valid checkpoint
+      --force-resume  Force resume even when the checkpoint is stale or potentially unsafe
+  -h, --help          Print help
+
+----- stderr -----

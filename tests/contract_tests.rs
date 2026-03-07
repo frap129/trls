@@ -1,14 +1,43 @@
 //! Contract tests for CLI surface stability using snapshot testing.
 //!
-//! This module verifies that CLI help text, error messages, and command outputs
-//! remain stable across changes using insta-cmd snapshots.
+//! These tests snapshot the CLI help text for all subcommands. If a refactor
+//! changes flags, names, or help text, the snapshot will fail, ensuring the
+//! CLI surface remains stable across changes.
 
-// NOTE: This import will be used when insta-cmd tests are implemented in 05-02
-#[allow(unused_imports)]
+use insta_cmd::assert_cmd_snapshot;
 use std::process::Command;
 
+/// Helper to create a command pointing to the trls binary.
+fn trls_cmd() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_trls"))
+}
+
 #[test]
-fn scaffold_contract_tests() {
-    // TODO: 05-02 fills in CLI snapshot tests using insta-cmd
-    // Placeholder to ensure file compiles and test infrastructure works
+fn test_cli_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().arg("--help"));
+}
+
+#[test]
+fn test_build_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["build", "--help"]));
+}
+
+#[test]
+fn test_clean_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["clean", "--help"]));
+}
+
+#[test]
+fn test_run_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["run", "--help"]));
+}
+
+#[test]
+fn test_update_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["update", "--help"]));
+}
+
+#[test]
+fn test_build_builder_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["build-builder", "--help"]));
 }
