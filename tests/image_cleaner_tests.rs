@@ -1057,3 +1057,385 @@ fn test_rmi_without_force_flag() {
     let result = cleaner.clean_all();
     assert!(result.is_ok());
 }
+
+// ========================================
+// EDGE CASE TESTS (Plan 04)
+// ========================================
+
+/// Test custom tag without trellis prefix and no label - should be unverifiable
+#[test]
+fn test_custom_tag_without_trellis_prefix_no_label() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut config = create_cleaner_config(&temp_dir);
+    config.rootfs_tag = "my-custom-rootfs".to_string(); // Custom tag without trellis-* prefix
+
+    // Image exists but is NOT in labeled set
+    let all = vec![
+        MockImageInfo::new("abc123", "localhost/my-custom-rootfs", "latest").with_size(100_000_000),
+    ];
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                // No labeled images
+                Ok(create_success_output(""))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // rmi should NOT be called - image goes to unverifiable bucket
+    // (No expectation = test will fail if rmi is called)
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    // Should succeed (exit 0) even with unverifiable artifacts
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test custom tag WITH label - should be removed (labeled = strong ownership)
+#[test]
+fn test_custom_tag_with_label() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut config = create_cleaner_config(&temp_dir);
+    config.rootfs_tag = "my-custom-rootfs".to_string();
+
+    // Image IS in labeled set
+    let labeled = vec![
+        MockImageInfo::new("abc123", "localhost/my-custom-rootfs", "latest").with_size(100_000_000),
+    ];
+    let all = labeled.clone();
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let labeled_output = format_images_output(&labeled);
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                Ok(create_success_output(&labeled_output))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // rmi SHOULD be called for labeled image
+    mock_executor
+        .expect_podman_rmi()
+        .times(1)
+        .withf(|args| args.iter().any(|a| a.contains("my-custom-rootfs")))
+        .returning(|_| Ok(create_success_output("Image removed")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test legacy prefix images without labels - should be removed (prefix match = confident)
+#[test]
+fn test_legacy_prefix_images_without_labels() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    // Multiple trellis-* prefixed images that are NOT in labeled set
+    let all = vec![
+        MockImageInfo::new("abc123", "localhost/trellis-builder-legacy", "latest")
+            .with_size(100_000_000),
+        MockImageInfo::new("def456", "localhost/trellis-stage-old", "latest").with_size(50_000_000),
+    ];
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                // No labeled images
+                Ok(create_success_output(""))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // rmi SHOULD be called for prefix-matched images (both)
+    mock_executor
+        .expect_podman_rmi()
+        .times(1)
+        .withf(|args| args.len() == 2) // Both prefix-matched images
+        .returning(|_| Ok(create_success_output("Images removed")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test mixed confidence levels: labeled, prefix-only, custom-tag-only, non-Trellis
+#[test]
+fn test_mixed_confidence_levels() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    // Labeled images
+    let labeled = vec![
+        MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest")
+            .with_size(100_000_000),
+    ];
+
+    // All images: labeled, prefix-only, custom-tag-only, non-Trellis
+    let all = vec![
+        // Labeled (will be removed)
+        MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest")
+            .with_size(100_000_000),
+        // Prefix-only (will be removed)
+        MockImageInfo::new("def456", "localhost/trellis-stage-legacy", "latest")
+            .with_size(50_000_000),
+        // Custom-tag-only (unverifiable - matches rootfs_tag but no label/prefix)
+        MockImageInfo::new("ghi789", "localhost/test-rootfs", "latest").with_size(200_000_000),
+        // Non-Trellis (untouched)
+        MockImageInfo::new("jkl012", "docker.io/ubuntu", "latest").with_size(80_000_000),
+    ];
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let labeled_output = format_images_output(&labeled);
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                Ok(create_success_output(&labeled_output))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // rmi should be called for labeled + prefix-matched = 2 images
+    // NOT for custom-tag-only (unverifiable) or non-Trellis (not owned)
+    mock_executor
+        .expect_podman_rmi()
+        .times(1)
+        .withf(|args| {
+            args.len() == 2
+                && args.iter().any(|a| a.contains("trellis-builder-base"))
+                && args.iter().any(|a| a.contains("trellis-stage-legacy"))
+        })
+        .returning(|_| Ok(create_success_output("Images removed")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test all images in use - should return Ok (graceful degradation to skipped bucket)
+#[test]
+fn test_all_images_in_use() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    let labeled = vec![
+        MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest"),
+        MockImageInfo::new("def456", "localhost/trellis-stage-tools", "latest"),
+    ];
+    let all = labeled.clone();
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let labeled_output = format_images_output(&labeled);
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                Ok(create_success_output(&labeled_output))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // Batch rmi returns "in use", then individual calls also return "in use"
+    let rmi_call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let rmi_call_count_clone = rmi_call_count.clone();
+    mock_executor
+        .expect_podman_rmi()
+        .times(3) // 1 batch + 2 individual fallback
+        .returning(move |_args| {
+            let _count = rmi_call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(create_failure_output("image is in use by a container"))
+        });
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    // Should return Ok (graceful degradation) - all images end up in skipped bucket
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test podman_images label query failure - should fail with context
+#[test]
+fn test_podman_images_label_query_failure() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    let mut mock_executor = MockCommandExecutor::new();
+
+    // First call (labeled query) fails
+    mock_executor
+        .expect_podman_images()
+        .times(1)
+        .returning(|_args| Err(anyhow::anyhow!("podman not found")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    let result = cleaner.clean_all();
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("Failed to list labeled"));
+}
+
+/// Test zero-size images - summary should still work (no division by zero)
+#[test]
+fn test_zero_size_images() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    // Images with VirtualSize = 0
+    let labeled = vec![
+        MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest").with_size(0),
+        MockImageInfo::new("def456", "localhost/trellis-stage-tools", "latest").with_size(0),
+    ];
+    let all = labeled.clone();
+
+    let executor = Arc::new(create_two_query_mock(labeled, all, true));
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    // Should succeed without panicking (no division by zero in summary display)
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test malformed VirtualSize values - should parse as 0 bytes
+#[test]
+fn test_malformed_virtual_size() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                // First query (labeled) with malformed size
+                Ok(create_success_output(
+                    "localhost/trellis-builder-base:latest|not-a-number",
+                ))
+            } else {
+                // Second query (all) with malformed size
+                Ok(create_success_output(
+                    "localhost/trellis-builder-base:latest|not-a-number\n\
+                     localhost/trellis-stage-tools:latest|",
+                ))
+            }
+        });
+
+    // rmi should still be called (images identified, sizes treated as 0)
+    mock_executor
+        .expect_podman_rmi()
+        .times(1)
+        .returning(|_| Ok(create_success_output("Images removed")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    // Should succeed without crashing
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
+
+/// Test empty labeled set with prefix images - prefix images should still be removed
+#[test]
+fn test_empty_labeled_set_with_prefix_images() {
+    let temp_dir = TempDir::new().unwrap();
+    let config = create_cleaner_config(&temp_dir);
+
+    // No labeled images, but prefix-matched images exist
+    let all = vec![
+        MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest")
+            .with_size(100_000_000),
+        MockImageInfo::new("def456", "localhost/trellis-stage-tools", "latest")
+            .with_size(50_000_000),
+    ];
+
+    let mut mock_executor = MockCommandExecutor::new();
+    let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let call_count_clone = call_count.clone();
+    let all_output = format_images_output(&all);
+
+    mock_executor
+        .expect_podman_images()
+        .times(2)
+        .returning(move |_args| {
+            let count = call_count_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                // Empty labeled query result
+                Ok(create_success_output(""))
+            } else {
+                Ok(create_success_output(&all_output))
+            }
+        });
+
+    // rmi should be called for prefix-matched images (label detection is additive, not required)
+    mock_executor
+        .expect_podman_rmi()
+        .times(1)
+        .withf(|args| args.len() == 2)
+        .returning(|_| Ok(create_success_output("Images removed")));
+
+    let executor = Arc::new(mock_executor);
+    let cleaner = ImageCleaner::new(&config, executor);
+
+    let result = cleaner.clean_all();
+    assert!(result.is_ok());
+}
