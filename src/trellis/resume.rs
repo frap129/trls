@@ -74,12 +74,17 @@ pub struct StaleStage {
 /// * `tmp_name` - Temporary name prefix for stage tags
 /// * `final_tag` - Tag for the final stage image
 /// * `stages_dir` - Path to the stages directory for Containerfile lookup
-/// * `config` - TrellisConfig for containerfile discovery
+/// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman queries
 ///
 /// # Returns
 ///
 /// A `CheckpointStatus` indicating the state of the resume checkpoint.
+///
+/// # Errors
+///
+/// Returns an error if querying Podman for images fails or if staleness
+/// checks encounter filesystem or command execution errors.
 pub fn find_checkpoint(
     stages: &[String],
     tmp_name: &str,
@@ -191,6 +196,10 @@ pub fn find_checkpoint(
 /// # Returns
 ///
 /// `Some(ResumeCheckpoint)` if any completed stage is found, `None` otherwise.
+///
+/// # Errors
+///
+/// Returns an error if querying Podman for images fails.
 pub fn find_best_effort_checkpoint(
     stages: &[String],
     tmp_name: &str,
@@ -231,12 +240,16 @@ pub fn find_best_effort_checkpoint(
 ///
 /// * `completed_stages` - Vec of (stage_name, image_tag) for all completed stages
 /// * `_stages_dir` - Path to the stages directory (currently unused, reserved for future use)
-/// * `config` - TrellisConfig for containerfile discovery
+/// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman inspect queries
 ///
 /// # Returns
 ///
 /// A list of stale stages (empty if all stages are fresh).
+///
+/// # Errors
+///
+/// Returns an error if Podman commands fail to execute.
 pub fn check_staleness(
     completed_stages: &[(String, String)],
     _stages_dir: &Path,
@@ -433,6 +446,7 @@ fn is_leap_year(year: u32) -> bool {
 /// Formats a confirmation message for a safe resume checkpoint.
 ///
 /// Shows the selected stage and why it is considered trustworthy before continuing.
+#[must_use]
 pub fn format_resume_confirmation(checkpoint: &ResumeCheckpoint, total_stages: usize) -> String {
     let completed = checkpoint.stage_index + 1;
     let remaining_list = if checkpoint.remaining_stages.is_empty() {
@@ -456,6 +470,7 @@ pub fn format_resume_confirmation(checkpoint: &ResumeCheckpoint, total_stages: u
 /// Formats an error message for resume failures.
 ///
 /// Includes actionable next steps with exact retry commands.
+#[must_use]
 pub fn format_resume_error(error: &ResumeError) -> String {
     match error {
         ResumeError::NoCheckpoint => {
@@ -507,6 +522,7 @@ pub fn format_resume_error(error: &ResumeError) -> String {
 /// Formats a warning message for force-resume with risk disclosure.
 ///
 /// Shows the checkpoint and risks before honoring the override.
+#[must_use]
 pub fn format_force_resume_warning(checkpoint: &ResumeCheckpoint, risks: &[String]) -> String {
     let risks_list = if risks.is_empty() {
         "unknown state".to_string()

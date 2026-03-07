@@ -32,10 +32,14 @@ pub trait UserInteraction: Send + Sync {
     /// * `Ok(true)` if the user responds affirmatively (y/yes)
     /// * `Ok(false)` if the user responds negatively or with any other input
     /// * `Err` if there's an error reading input
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if reading from stdin fails.
     fn prompt_yes_no(&self, message: &str) -> Result<bool>;
 }
 
-/// Real implementation of UserInteraction that reads from stdin.
+/// Real implementation of `UserInteraction` that reads from stdin.
 pub struct RealUserInteraction;
 
 impl UserInteraction for RealUserInteraction {
@@ -54,7 +58,7 @@ impl UserInteraction for RealUserInteraction {
     }
 }
 
-/// Non-interactive implementation of UserInteraction that always returns true.
+/// Non-interactive implementation of `UserInteraction` that always returns true.
 ///
 /// Used when `--non-interactive` flag is set to suppress all stdin prompts.
 pub struct NonInteractiveUserInteraction;

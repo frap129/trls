@@ -2,7 +2,7 @@
 //!
 //! This module implements cleanup of Trellis-managed container images with:
 //! - Two-tier ownership detection (label-based and name-prefix-based)
-//! - Size tracking via VirtualSize for cleanup reporting
+//! - Size tracking via `VirtualSize` for cleanup reporting
 //! - Safe removal without -f flag to protect in-use images
 //! - Dry-run support for preview without modification
 //! - Structured cleanup summary with human-readable sizes
@@ -78,10 +78,12 @@ pub struct CleanupSummary {
 }
 
 impl CleanupSummary {
+    #[must_use]
     pub fn removed_bytes(&self) -> u64 {
         self.removed.iter().map(|a| a.size_bytes).sum()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.removed.is_empty() && self.skipped.is_empty() && self.unverifiable.is_empty()
     }
