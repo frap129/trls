@@ -3,8 +3,8 @@ Cargo.lock
 **/*.rs.bk
 .cache
 .DS_Store
-.idea
-.claude
+/.idea/
+/.opencode/
+/.planning/
 /coverage/
-CLAUDE.md
 AGENTS.md
