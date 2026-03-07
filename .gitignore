@@ -8,3 +8,5 @@ Cargo.lock
 /.planning/
 /coverage/
 AGENTS.md
+.desloppify/
+scorecard.png

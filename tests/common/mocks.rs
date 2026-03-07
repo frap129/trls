@@ -254,6 +254,7 @@ pub fn create_success_status() -> ExitStatus {
 }
 
 /// Helper function to create success status with empty stderr for streaming methods.
+#[allow(dead_code)] // Used by multiple test modules, but not all
 pub fn create_success_streaming() -> (ExitStatus, String) {
     (create_success_status(), String::new())
 }
@@ -273,6 +274,7 @@ pub fn create_failure_status() -> ExitStatus {
 }
 
 /// Helper function to create failure status with stderr for streaming methods.
+#[allow(dead_code)] // Used by multiple test modules, but not all
 pub fn create_failure_streaming(stderr: &str) -> (ExitStatus, String) {
     (create_failure_status(), stderr.to_string())
 }
