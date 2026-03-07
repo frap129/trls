@@ -96,5 +96,12 @@ pub enum Commands {
     /// Run cmd in the latest --rootfs-tag container
     Run { args: Vec<String> },
     /// A macro command that runs build and bootc upgrade
-    Update,
+    Update {
+        /// Resume a previously failed or interrupted build from the latest valid checkpoint
+        #[arg(long)]
+        resume: bool,
+        /// Force resume even when the checkpoint is stale or potentially unsafe
+        #[arg(long)]
+        force_resume: bool,
+    },
 }
