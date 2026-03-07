@@ -644,3 +644,96 @@ fn test_non_interactive_with_resume() {
         "Process should complete with exit code, not hang"
     );
 }
+
+// ============================================================================
+// RESUME-04 Integration Tests: Update command --resume and --force-resume flags
+// These tests verify that the update resume flags are accepted and visible in help
+// ============================================================================
+
+/// Test that --resume flag is accepted by the update subcommand.
+#[test]
+fn test_update_resume_flag_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("update")
+        .arg("--resume");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --resume being unknown
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --resume to be accepted on update command, got: {stderr_str}"
+    );
+}
+
+/// Test that --force-resume flag is accepted by the update subcommand.
+#[test]
+fn test_update_force_resume_flag_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("update")
+        .arg("--force-resume");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --force-resume being unknown
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --force-resume to be accepted on update command, got: {stderr_str}"
+    );
+}
+
+/// Test that `trls update --help` shows --resume and --force-resume in the help output.
+#[test]
+fn test_update_help_shows_resume_flags() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("update").arg("--help");
+
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--resume"))
+        .stdout(predicate::str::contains("--force-resume"));
+}
+
+/// Test that both --resume and --force-resume work together on update command.
+#[test]
+fn test_update_both_resume_flags_accepted() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("--rootfs-stages")
+        .arg("base")
+        .arg("update")
+        .arg("--resume")
+        .arg("--force-resume");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // All flags should be accepted together
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected all flags to be accepted together on update command, got: {stderr_str}"
+    );
+
+    // Process should complete (not hang)
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code"
+    );
+}
