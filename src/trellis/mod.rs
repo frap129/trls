@@ -70,6 +70,7 @@ pub mod cleaner;
 pub mod common;
 pub mod constants;
 pub mod discovery;
+pub mod errors;
 pub mod executor;
 pub mod resume;
 pub mod runner;
