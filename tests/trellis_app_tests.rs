@@ -732,6 +732,169 @@ fn test_build_resume_ambiguous_state_fails() {
     );
 }
 
+// ============================================================================
+// RESUME-03: Stale Checkpoint Blocking Tests
+// These tests verify that stale checkpoints block resume without force_resume
+// ============================================================================
+
+#[test]
+fn test_build_resume_stale_checkpoint_blocks_without_force() {
+    use std::{thread, time::Duration};
+
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: false, // Stale checkpoint should block
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+
+    // Mock: all images exist
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            // All stage images exist
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base")
+                || args_str.contains("trellis-stage-tools")
+                || args_str.contains("test-rootfs")
+            {
+                Ok(create_success_output("abc123")) // Image exists
+            } else {
+                Ok(create_success_output("")) // No image
+            }
+        });
+
+    // For staleness checks - return timestamp in the PAST (stale images)
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                // Images were built in the past, so they'll be stale if containerfiles are newer
+                Ok(create_success_output("2020-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // No builds should happen - we expect stale to block
+    mock_executor.expect_podman_build().times(0);
+    mock_executor.expect_podman_build_streaming().times(0);
+
+    // Wait a moment and touch a containerfile to ensure it's newer than the mock image timestamp
+    thread::sleep(Duration::from_millis(10));
+    let containerfile_path = temp_dir.path().join("Containerfile.base");
+    std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+
+    // Should fail because checkpoint is stale and force_resume is false
+    assert!(
+        result.is_err(),
+        "Stale checkpoint should block resume without --force-resume"
+    );
+    let error_msg = result.unwrap_err().to_string();
+    assert!(
+        error_msg.contains("stale") || error_msg.contains("no longer trusted"),
+        "Error should mention staleness, got: {error_msg}"
+    );
+    assert!(
+        error_msg.contains("--force-resume"),
+        "Error should suggest --force-resume, got: {error_msg}"
+    );
+}
+
+#[test]
+fn test_build_resume_stale_checkpoint_proceeds_with_force() {
+    use std::{thread, time::Duration};
+
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
+
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: true,
+        force_resume: true, // Should proceed despite staleness
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Mock: base image exists, tools does not
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .times(..)
+        .returning(|args| {
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+            let args_str = args.join(" ");
+            if args_str.contains("trellis-stage-base") {
+                Ok(create_success_output("abc123")) // Base image exists
+            } else {
+                Ok(create_success_output("")) // Tools not built yet
+            }
+        });
+
+    // For staleness checks - return old timestamp so checkpoint is stale
+    mock_executor
+        .expect_execute()
+        .times(..)
+        .returning(|cmd, _args| {
+            if cmd == "podman" {
+                Ok(create_success_output("2020-01-01T00:00:00Z"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // With force_resume=true, build should proceed for remaining stage
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_status()));
+
+    mock_executor
+        .expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+
+    // Touch containerfile to make it newer than mock image
+    thread::sleep(Duration::from_millis(10));
+    let containerfile_path = temp_dir.path().join("Containerfile.base");
+    std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
+
+    let executor = Arc::new(mock_executor);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+
+    // Should succeed because force_resume overrides stale check
+    assert!(
+        result.is_ok(),
+        "force_resume should allow build despite staleness, got: {:?}",
+        result.unwrap_err()
+    );
+}
+
 #[test]
 fn test_build_resume_force_overrides_ambiguous() {
     let temp_dir = TempDir::new().unwrap();

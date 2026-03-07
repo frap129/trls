@@ -634,9 +634,117 @@ fn test_ambiguous_requested_stages_fail_before_any_build_execution() {
 }
 
 // ============================================================================
+// Resume Base Image Override Tests
+// These tests verify that base_image_override is correctly applied to first stage
+// ============================================================================
+
+/// RESUME-01: Test that base_image_override is used as BASE_IMAGE for the first resumed stage.
+/// This verifies the core resume contract: when resuming from a checkpoint, the first
+/// stage in the remaining build uses the checkpoint image as its base.
+#[test]
+fn test_base_image_override_used_for_first_stage() {
+    use mockall::predicate;
+
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["tools", "final"]);
+
+    let config = create_builder_config(&temp_dir);
+
+    // Create mock that captures the build arguments to verify BASE_IMAGE
+    let mut mock_executor = MockCommandExecutor::new();
+
+    // Expect exactly 2 builds (tools and final stages)
+    // First build (tools) should have BASE_IMAGE=localhost/checkpoint-image
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .with(predicate::function(|args: &[String]| {
+            // Verify the first stage uses the checkpoint image as BASE_IMAGE
+            let base_image_arg = args
+                .windows(2)
+                .find(|w| w[0] == "--build-arg" && w[1].starts_with("BASE_IMAGE="));
+            match base_image_arg {
+                Some(window) => window[1] == "BASE_IMAGE=localhost/checkpoint-image",
+                None => false,
+            }
+        }))
+        .returning(|_| Ok(common::mocks::create_success_status()));
+
+    // Second build (final) should use the previous stage tag
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .returning(|_| Ok(common::mocks::create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let builder = ContainerBuilder::new(&config, executor);
+
+    // Resume build with only remaining stages and checkpoint image override
+    let stages = vec!["tools".to_string(), "final".to_string()];
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        Some("checkpoint-image"), // This is the checkpoint image tag from resume
+    );
+
+    assert!(
+        result.is_ok(),
+        "Build with base_image_override should succeed"
+    );
+}
+
+/// Verify that without base_image_override, the first stage uses rootfs_base.
+#[test]
+fn test_no_override_uses_rootfs_base() {
+    use mockall::predicate;
+
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base"]);
+
+    let mut config = create_builder_config(&temp_dir);
+    config.rootfs_base = "quay.io/fedora/fedora-bootc:42".to_string();
+
+    let mut mock_executor = MockCommandExecutor::new();
+
+    // Verify first stage uses rootfs_base when no override provided
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .with(predicate::function(|args: &[String]| {
+            let base_image_arg = args
+                .windows(2)
+                .find(|w| w[0] == "--build-arg" && w[1].starts_with("BASE_IMAGE="));
+            match base_image_arg {
+                Some(window) => window[1] == "BASE_IMAGE=quay.io/fedora/fedora-bootc:42",
+                None => false,
+            }
+        }))
+        .returning(|_| Ok(common::mocks::create_success_status()));
+
+    let executor = Arc::new(mock_executor);
+    let builder = ContainerBuilder::new(&config, executor);
+
+    let stages = vec!["base".to_string()];
+    let result = builder.build_multistage_container(
+        "stage",
+        "test-rootfs",
+        &stages,
+        BuildType::Rootfs,
+        None, // No override - should use rootfs_base
+    );
+
+    assert!(
+        result.is_ok(),
+        "Build without override should use rootfs_base"
+    );
+}
+
+// ============================================================================
 // Label Injection Tests
 // These tests verify that io.trellis.managed label is properly injected
-// ============================================================================
+// ===========================================================================
 
 /// Test that PodmanCommandBuilder::new_build_command() includes the managed label.
 #[test]
