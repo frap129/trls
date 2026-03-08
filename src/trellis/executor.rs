@@ -100,19 +100,14 @@ impl CommandExecutor for RealCommandExecutor {
     }
 
     fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)> {
-        let child = std::process::Command::new("podman")
+        // Use .status() which inherits all stdio (stdin, stdout, stderr) from parent.
+        // This preserves the FD chain through podman→bootc→mkfs so nested processes
+        // receive correct partition sizes. Piped stderr corrupts this chain.
+        let status = std::process::Command::new("podman")
             .arg("run")
             .args(args)
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let output = child.wait_with_output()?;
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-        // Print stderr to terminal so user still sees it
-        if !stderr.is_empty() {
-            eprint!("{}", stderr);
-        }
-        Ok((output.status, stderr))
+            .status()?;
+        Ok((status, String::new()))
     }
 
     fn podman_images(&self, args: &[String]) -> Result<Output> {
