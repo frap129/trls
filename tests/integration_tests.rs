@@ -737,3 +737,176 @@ fn test_update_both_resume_flags_accepted() {
         "Process should complete with exit code"
     );
 }
+
+// ============================================================================
+// IMAGE Command CLI Tests: --build, --image, --output argument semantics
+// These tests verify the corrected CLI argument semantics for `trls image`
+// ============================================================================
+
+/// Test that --build flag is accepted as a boolean (no value).
+#[test]
+fn test_image_build_flag_is_boolean() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image")
+        .arg("--build");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --build needing a value
+    assert!(
+        !stderr_str.contains("requires a value"),
+        "Expected --build to be a boolean flag, got: {stderr_str}"
+    );
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --build to be accepted, got: {stderr_str}"
+    );
+}
+
+/// Test that --image flag takes a container tag value.
+#[test]
+fn test_image_image_flag_takes_tag() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image")
+        .arg("--image")
+        .arg("localhost/my-image:latest");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --image
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --image to accept a tag value, got: {stderr_str}"
+    );
+}
+
+/// Test that --output flag takes a path value.
+#[test]
+fn test_image_output_flag_takes_path() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image")
+        .arg("--output")
+        .arg("/tmp/disk.img");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about --output
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected --output to accept a path value, got: {stderr_str}"
+    );
+}
+
+/// Test that --output defaults to None when not provided (no default_value).
+#[test]
+fn test_image_output_defaults_to_none() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // Should NOT contain clap error about missing --output
+    // (it's optional, not required)
+    assert!(
+        !stderr_str.contains("required"),
+        "Expected --output to be optional, got: {stderr_str}"
+    );
+}
+
+/// Test that all image args work together.
+#[test]
+fn test_image_all_args_together() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image")
+        .arg("--build")
+        .arg("--image")
+        .arg("my-image:v1")
+        .arg("--output")
+        .arg("./out.img")
+        .arg("--filesystem")
+        .arg("btrfs")
+        .arg("--size")
+        .arg("30")
+        .arg("--root-password")
+        .arg("secret");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // All flags should be accepted together
+    assert!(
+        !stderr_str.contains("unexpected argument"),
+        "Expected all image flags to be accepted together, got: {stderr_str}"
+    );
+
+    // Process should complete (not hang)
+    assert!(
+        output.status.code().is_some(),
+        "Process should complete with exit code"
+    );
+}
+
+/// Test that `trls image --help` shows correct flag descriptions.
+#[test]
+fn test_image_help_shows_correct_flags() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("image").arg("--help");
+
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("--build"))
+        .stdout(predicate::str::contains("Build the rootfs container"))
+        .stdout(predicate::str::contains("--image"))
+        .stdout(predicate::str::contains("Container image tag"))
+        .stdout(predicate::str::contains("--output"))
+        .stdout(predicate::str::contains("Output path"));
+}
+
+/// Test that --build followed by another value treats that value as separate (not as build's arg).
+#[test]
+fn test_image_build_flag_does_not_consume_next_value() {
+    let temp_dir = TempDir::new().unwrap();
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    // If --build is a boolean, the next arg should be treated as something else
+    // (e.g., positional or error), not as --build's value
+    cmd.arg("--skip-root-check")
+        .arg("--stages-dir")
+        .arg(temp_dir.path())
+        .arg("image")
+        .arg("--build")
+        .arg("--image") // This should be recognized as a separate flag
+        .arg("test-tag:latest");
+
+    let output = cmd.output().unwrap();
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+
+    // --image should be recognized as a flag, not consumed by --build
+    assert!(
+        !stderr_str.contains("unexpected argument '--image'"),
+        "Expected --image to be recognized as separate flag, got: {stderr_str}"
+    );
+}

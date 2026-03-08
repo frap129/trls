@@ -1181,4 +1181,96 @@ mod tests {
             .contains("Shadow file not found"));
         Ok(())
     }
+
+    // ============================================================================
+    // default_output_path() tests
+    // ============================================================================
+
+    /// Helper to validate output path format: ./{name}-{YYYY-MM-DD}.img
+    fn validate_output_path_format(path: &PathBuf, expected_image_name: &str) {
+        let path_str = path.to_string_lossy();
+
+        // Must start with ./
+        assert!(
+            path_str.starts_with("./"),
+            "Path should start with './', got: {}",
+            path_str
+        );
+
+        // Must end with .img
+        assert!(
+            path_str.ends_with(".img"),
+            "Path should end with '.img', got: {}",
+            path_str
+        );
+
+        // Extract the filename without ./ prefix and .img suffix
+        let filename = &path_str[2..path_str.len() - 4];
+
+        // Must contain the expected image name at the start
+        assert!(
+            filename.starts_with(expected_image_name),
+            "Filename should start with '{}', got: {}",
+            expected_image_name,
+            filename
+        );
+
+        // Must have a date suffix separated by '-' in YYYY-MM-DD format or "undated"
+        let expected_prefix = format!("{}-", expected_image_name);
+        let date_part = &filename[expected_prefix.len() - 1..];
+        assert!(
+            date_part.starts_with("-"),
+            "Date should be separated by '-', got: {}",
+            date_part
+        );
+        let date_str = &date_part[1..];
+        // Accept either YYYY-MM-DD format or "undated" fallback
+        let is_valid_date = date_str == "undated"
+            || (date_str.len() == 10
+                && date_str.chars().nth(4) == Some('-')
+                && date_str.chars().nth(7) == Some('-'));
+        assert!(
+            is_valid_date,
+            "Date should be YYYY-MM-DD or 'undated', got: {}",
+            date_str
+        );
+    }
+
+    #[test]
+    fn test_default_output_path_extracts_image_name() {
+        let path = default_output_path("localhost/trellis-rootfs:latest");
+        validate_output_path_format(&path, "trellis-rootfs");
+    }
+
+    #[test]
+    fn test_default_output_path_simple_tag() {
+        let path = default_output_path("my-image:v1");
+        validate_output_path_format(&path, "my-image");
+    }
+
+    #[test]
+    fn test_default_output_path_registry_with_org() {
+        let path = default_output_path("quay.io/org/my-image:latest");
+        validate_output_path_format(&path, "my-image");
+    }
+
+    #[test]
+    fn test_default_output_path_no_tag_suffix() {
+        let path = default_output_path("localhost/foo");
+        validate_output_path_format(&path, "foo");
+    }
+
+    #[test]
+    fn test_default_output_path_bare_name() {
+        // Edge case: no registry, no tag
+        let path = default_output_path("simple-image");
+        validate_output_path_format(&path, "simple-image");
+    }
+
+    #[test]
+    fn test_default_output_path_deeply_nested_registry() {
+        // Edge case: multi-level registry path
+        let path = default_output_path("registry.example.com/org/team/project/image:v2.0.0");
+        validate_output_path_format(&path, "image");
+    }
 }
