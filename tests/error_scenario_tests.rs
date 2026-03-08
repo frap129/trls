@@ -59,6 +59,7 @@ fn test_missing_containerfile_error() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -135,6 +136,7 @@ fn test_nonexistent_cache_directory_parent() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     // This test validates that the cache directory creation logic
@@ -183,6 +185,7 @@ fn test_containerfile_discovery_with_symlinks() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -253,6 +256,7 @@ fn test_readonly_cache_directory() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     // The builder should detect the readonly cache directory
@@ -293,6 +297,7 @@ fn test_image_filtering_logic() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

@@ -63,6 +63,7 @@ mock! {
         fn podman_run(&self, args: &[String]) -> Result<Output>;
         fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn podman_images(&self, args: &[String]) -> Result<Output>;
+        fn podman_inspect(&self, args: &[String]) -> Result<Output>;
         fn podman_rmi(&self, args: &[String]) -> Result<Output>;
         fn bootc(&self, args: &[String]) -> Result<Output>;
         fn bootc_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
@@ -365,6 +366,11 @@ impl MockScenarios {
             .times(..)
             .returning(|_| Ok((create_success_status(), String::new())));
 
+        // Accept any podman inspect command (multiple times)
+        mock.expect_podman_inspect()
+            .times(..)
+            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
+
         mock
     }
 
@@ -431,6 +437,11 @@ impl MockScenarios {
                 Ok(create_success_output("Command executed successfully"))
             }
         });
+
+        // Accept any podman inspect command (multiple times)
+        mock.expect_podman_inspect()
+            .times(..)
+            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
 
         mock
     }
@@ -507,6 +518,11 @@ impl MockScenarios {
         mock.expect_bootc_streaming()
             .times(..)
             .returning(|_| Ok((create_success_status(), String::new())));
+
+        // Accept any podman inspect command (multiple times)
+        mock.expect_podman_inspect()
+            .times(..)
+            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
 
         mock
     }

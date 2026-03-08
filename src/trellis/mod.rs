@@ -77,11 +77,13 @@ pub mod discovery;
 pub mod errors;
 pub mod execution;
 pub mod executor;
+pub mod image_generator;
 pub mod resume;
 pub mod runner;
 
 pub use builder::ContainerBuilder;
 pub use cleaner::ImageCleaner;
+pub use image_generator::resolve_image_tag;
 pub use runner::ContainerRunner;
 
 /// Main application struct that coordinates all trellis operations.
@@ -132,26 +134,19 @@ impl TrellisApp {
     /// Applies command-specific flags to the configuration.
     ///
     /// This helper centralizes the mapping of command arguments (resume, force_resume,
-    /// resume_from, dry_run) to their corresponding TrellisConfig fields.
+    /// dry_run) to their corresponding TrellisConfig fields.
     fn apply_command_flags(config: &mut TrellisConfig, command: &Commands) {
         match command {
             Commands::Build {
                 resume,
                 force_resume,
-                resume_from,
             }
             | Commands::Update {
                 resume,
                 force_resume,
-                resume_from,
             } => {
                 config.resume = *resume;
                 config.force_resume = *force_resume;
-                config.resume_from = resume_from.clone();
-                // Setting resume_from implies resume mode
-                if config.resume_from.is_some() {
-                    config.resume = true;
-                }
             }
             Commands::Clean { dry_run } => {
                 config.dry_run = *dry_run;
@@ -183,6 +178,21 @@ impl TrellisApp {
             Commands::Run { args } => trellis.run_rootfs_container(args),
             Commands::Clean { .. } => trellis.clean(),
             Commands::Update { .. } => trellis.update(),
+            Commands::Image {
+                build,
+                image,
+                output,
+                filesystem,
+                size,
+                root_password,
+            } => trellis.generate_bootable_image(
+                build.as_deref(),
+                image.as_deref(),
+                output,
+                filesystem,
+                *size,
+                root_password.as_deref(),
+            ),
         }
     }
 }
@@ -374,6 +384,43 @@ impl<'a> Trellis<'a> {
     pub fn update(&self) -> Result<()> {
         self.build_rootfs_container()?;
         self.runner.run_bootc_upgrade()
+    }
+
+    /// Generate a bootable disk image from a container image.
+    ///
+    /// # Arguments
+    ///
+    /// * `build` - Optional container image tag to use (uses config default if None)
+    /// * `image` - Optional output filename (auto-generated if None)
+    /// * `output` - Output directory for the disk image
+    /// * `filesystem` - Filesystem type for the root partition
+    /// * `size` - Optional disk size in bytes (auto-detected if None)
+    /// * `root_password` - Optional root password to set
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if image generation fails.
+    pub fn generate_bootable_image(
+        &self,
+        build: Option<&str>,
+        image: Option<&str>,
+        output: &str,
+        filesystem: &str,
+        size: Option<u64>,
+        root_password: Option<&str>,
+    ) -> Result<()> {
+        use image_generator::ImageGenerator;
+        use std::path::PathBuf;
+
+        // Resolve the image tag to use
+        let image_tag = image_generator::resolve_image_tag(self.config, build);
+
+        // Resolve the output path
+        let output_filename = image.unwrap_or("bootable.img");
+        let output_path = PathBuf::from(output).join(output_filename);
+
+        let image_gen = ImageGenerator::new(self.config, Arc::clone(&self.executor));
+        image_gen.generate_bootable_image(&image_tag, &output_path, filesystem, size, root_password)
     }
 
     /// Checks if the builder container exists using podman images.

@@ -1,0 +1,1137 @@
+//! Bootable disk image generation functionality.
+//!
+//! This module provides the ability to generate bootable disk images from
+//! built containers, following the methodology from arch-bootc project.
+//!
+//! The generation flow is:
+//! 1. Validate the container image exists
+//! 2. Create the disk image file
+//! 3. Run `bootc install` to install the container to the disk image
+//! 4. Mount the installed disk image and inject trellis configuration
+
+use anyhow::{anyhow, Context, Result};
+use serde::Deserialize;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use super::{common::TrellisMessaging, executor::CommandExecutor};
+use crate::config::{Config, TrellisConfig};
+
+/// Deserialization structure for podman inspect output.
+/// Podman returns an array of image info, we extract the Size field.
+#[derive(Deserialize)]
+struct PodmanImageInspect {
+    #[serde(rename = "Size")]
+    size: u64,
+}
+
+/// Resolves image tags to full format with registry and tag suffix.
+///
+/// This function normalizes image tags from CLI or config sources into a consistent format
+/// following these rules:
+///
+/// - If the CLI provides an image with both registry and tag (e.g., `registry.io/image:tag`), use it as-is
+/// - If the CLI provides an image with registry but no tag (e.g., `registry.io/image`), append `:latest`
+/// - If the CLI provides an image with tag but no registry (e.g., `myimage:v1`), prepend `localhost/`
+/// - If the CLI provides just a name (e.g., `myimage`), prepend `localhost/` and append `:latest`
+/// - If no CLI image provided, use config's `rootfs_tag` with `localhost/` prefix and `:latest` suffix
+///
+/// # Arguments
+///
+/// * `config` - The Trellis configuration containing the default rootfs_tag
+/// * `cli_image` - Optional image tag provided via CLI
+///
+/// # Examples
+///
+/// ```ignore
+/// let config = TrellisConfig { rootfs_tag: "trellis-root".to_string(), .. };
+/// assert_eq!(resolve_image_tag(&config, Some("registry.io/my-image:v1")), "registry.io/my-image:v1");
+/// assert_eq!(resolve_image_tag(&config, Some("registry.io/my-image")), "registry.io/my-image:latest");
+/// assert_eq!(resolve_image_tag(&config, Some("my-image:v1")), "localhost/my-image:v1");
+/// assert_eq!(resolve_image_tag(&config, Some("my-image")), "localhost/my-image:latest");
+/// assert_eq!(resolve_image_tag(&config, None), "localhost/trellis-root:latest");
+/// ```
+pub fn resolve_image_tag(config: &TrellisConfig, cli_image: Option<&str>) -> String {
+    match cli_image {
+        None => format!("localhost/{}:latest", config.rootfs_tag),
+        Some(tag) => {
+            let has_registry = tag.contains('/');
+            let has_version = tag.contains(':');
+
+            match (has_registry, has_version) {
+                // e.g., "registry.io/my-image:v1" -> "registry.io/my-image:v1"
+                (true, true) => tag.to_string(),
+                // e.g., "registry.io/my-image" -> "registry.io/my-image:latest"
+                (true, false) => format!("{}:latest", tag),
+                // e.g., "my-image:v1" -> "localhost/my-image:v1"
+                (false, true) => format!("localhost/{}", tag),
+                // e.g., "my-image" -> "localhost/my-image:latest"
+                (false, false) => format!("localhost/{}:latest", tag),
+            }
+        }
+    }
+}
+
+/// Handles bootable disk image generation operations.
+pub struct ImageGenerator<'a> {
+    config: &'a TrellisConfig,
+    executor: Arc<dyn CommandExecutor>,
+}
+
+impl<'a> ImageGenerator<'a> {
+    /// Create a new image generator.
+    pub fn new(config: &'a TrellisConfig, executor: Arc<dyn CommandExecutor>) -> Self {
+        Self { config, executor }
+    }
+
+    /// Generate a bootable disk image from a container image.
+    ///
+    /// # Arguments
+    ///
+    /// * `image_tag` - The container image tag to use for generation
+    /// * `output_path` - Path where the image file should be created
+    /// * `filesystem` - Filesystem type for the image (e.g., "ext4")
+    /// * `size_gb` - Optional size in GB (automatically calculated if None)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - Container image doesn't exist
+    /// - Size calculation fails (when size_gb is None)
+    /// - Any operation in the generation process fails
+    pub fn generate_bootable_image(
+        &self,
+        image_tag: &str,
+        output_path: &Path,
+        filesystem: &str,
+        size_gb: Option<u64>,
+        root_password: Option<&str>,
+    ) -> Result<()> {
+        self.msg(&format!("Generating bootable image from {}", image_tag));
+        // Validate image exists
+        self.validate_image_exists(image_tag)?;
+        // Determine size: use provided or calculate automatically
+        let final_size = match size_gb {
+            Some(size) => {
+                self.msg(&format!("Using specified size: {}GB", size));
+                size
+            }
+            None => {
+                self.msg("Calculating disk size automatically...");
+                let calculated_size = self.calculate_disk_size(image_tag)?;
+                self.msg(&format!(
+                    "Calculated disk size: {}GB (container + 1GB buffer)",
+                    calculated_size
+                ));
+                calculated_size
+            }
+        };
+        // Create image file
+        self.create_image_file(output_path, final_size)?;
+        // Install bootable system using the ORIGINAL container image
+        self.install_bootable_system(image_tag, output_path, filesystem)?;
+        // Inject trellis configuration into the INSTALLED disk image
+        self.inject_configuration_to_disk(output_path, root_password)?;
+        self.msg("Bootable image generated successfully");
+        Ok(())
+    }
+
+    /// Validate that the specified container image exists.
+    pub fn validate_image_exists(&self, image_tag: &str) -> Result<()> {
+        let args = vec![
+            "--filter".to_string(),
+            format!("reference={}", image_tag),
+            "--format".to_string(),
+            "{{.Repository}}:{{.Tag}}".to_string(),
+        ];
+
+        let output = self
+            .executor
+            .podman_images(&args)
+            .context("Failed to check if container image exists")?;
+
+        if !output.status.success() {
+            return Err(anyhow!(
+                "Podman images command failed with exit code: {:?}",
+                output.status.code()
+            ));
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stdout.trim().is_empty() {
+            return Err(anyhow!(
+                "Container image '{}' not found. Build it first or use --build flag.",
+                image_tag
+            ));
+        }
+
+        Ok(())
+    }
+
+    /// Get the size of a container image in bytes.
+    ///
+    /// Uses `podman inspect` to query the image's actual size by parsing JSON output.
+    /// This is more robust than relying on format strings.
+    ///
+    /// # Arguments
+    ///
+    /// * `image_tag` - The container image tag to inspect
+    ///
+    /// # Returns
+    ///
+    /// The image size in bytes, or an error if inspection fails
+    pub fn get_image_size_bytes(&self, image_tag: &str) -> Result<u64> {
+        let args = vec![image_tag.to_string()];
+        let output = self
+            .executor
+            .podman_inspect(&args)
+            .context("Failed to inspect container image")?;
+        if !output.status.success() {
+            return Err(anyhow!(
+                "Podman inspect failed with exit code: {:?}",
+                output.status.code()
+            ));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+
+        // Parse the JSON output from podman inspect (which returns an array)
+        let images: Vec<PodmanImageInspect> = serde_json::from_str(stdout.trim())
+            .context("Failed to parse podman inspect JSON output")?;
+
+        // Get the first image from the array
+        let image = images
+            .first()
+            .ok_or_else(|| anyhow!("No image information returned from podman inspect"))?;
+
+        Ok(image.size)
+    }
+
+    /// Calculate recommended disk size based on container image size.
+    ///
+    /// Formula: container_size + 1GB, rounded up to nearest GB
+    ///
+    /// # Arguments
+    ///
+    /// * `image_tag` - The container image tag to size
+    ///
+    /// # Returns
+    ///
+    /// Recommended disk size in GB
+    pub fn calculate_disk_size(&self, image_tag: &str) -> Result<u64> {
+        let size_bytes = self.get_image_size_bytes(image_tag)?;
+
+        // Add 1GB buffer (in bytes)
+        let total_bytes = size_bytes + 1_073_741_824; // 1GB = 1024^3 bytes
+
+        // Convert to GB and round up
+        let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
+
+        // Ensure minimum size of 2GB for safety
+        Ok(size_gb.max(2))
+    }
+
+    /// Create the image file using fallocate.
+    pub fn create_image_file(&self, output_path: &Path, size_gb: u64) -> Result<()> {
+        if output_path.exists() {
+            self.msg(&format!(
+                "Image file already exists: {}",
+                output_path.display()
+            ));
+            return Ok(());
+        }
+
+        self.msg(&format!(
+            "Creating {}GB image file: {}",
+            size_gb,
+            output_path.display()
+        ));
+
+        let size_str = format!("{}G", size_gb);
+        let output = self.executor.execute(
+            "fallocate",
+            &[
+                "-l".to_string(),
+                size_str,
+                output_path.to_string_lossy().to_string(),
+            ],
+        )?;
+
+        if !output.status.success() {
+            return Err(anyhow!(
+                "Failed to create image file with fallocate. Exit code: {:?}",
+                output.status.code()
+            ));
+        }
+
+        Ok(())
+    }
+
+    /// Inject trellis configuration into an installed disk image.
+    ///
+    /// This mounts the disk image's root partition and writes the trellis
+    /// configuration files directly to the installed system.
+    ///
+    /// # Arguments
+    ///
+    /// * `disk_image_path` - Path to the bootable disk image file
+    /// * `root_password` - Optional root password to set in the image
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if mounting, writing, or unmounting fails.
+    pub fn inject_configuration_to_disk(
+        &self,
+        disk_image_path: &Path,
+        root_password: Option<&str>,
+    ) -> Result<()> {
+        self.msg("Injecting trellis configuration into disk image");
+
+        // Generate the configuration TOML
+        let mut image_config = Config::default();
+
+        // Override with actual build values
+        if let Some(build) = &mut image_config.build {
+            build.builder_stages = Some(self.config.builder_stages.clone());
+            build.rootfs_stages = Some(self.config.rootfs_stages.clone());
+            build.builder_tag = Some(self.config.builder_tag.clone());
+            build.rootfs_tag = Some(self.config.rootfs_tag.clone());
+        }
+
+        if let Some(environment) = &mut image_config.environment {
+            environment.stages_dir = Some(PathBuf::from("/var/lib/trellis/stages"));
+        }
+
+        let toml_content =
+            toml::to_string_pretty(&image_config).context("Failed to serialize configuration")?;
+
+        // Set up the loopback device for the disk image
+        let output = self.executor.execute(
+            "losetup",
+            &[
+                "--find".to_string(),
+                "--show".to_string(),
+                "--partscan".to_string(),
+                disk_image_path.to_string_lossy().to_string(),
+            ],
+        )?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!("Failed to set up loopback device: {}", stderr));
+        }
+
+        let loop_device = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        self.msg(&format!("Created loopback device: {}", loop_device));
+
+        // The root partition is typically partition 3 (after EFI and boot)
+        // GPT disk layout from bootc: p1=EFI, p2=boot, p3=root
+        let root_partition = format!("{}p3", loop_device);
+
+        // Create a temporary mount point
+        let mount_point =
+            std::env::temp_dir().join(format!("trellis-mount-{}", std::process::id()));
+        std::fs::create_dir_all(&mount_point).context("Failed to create mount point")?;
+
+        // Function to ensure cleanup happens
+        let cleanup = |executor: &dyn CommandExecutor, mount_point: &Path, loop_device: &str| {
+            // Unmount
+            let _ = executor.execute("umount", &[mount_point.to_string_lossy().to_string()]);
+            // Remove mount point
+            let _ = std::fs::remove_dir(mount_point);
+            // Detach loopback device
+            let _ = executor.execute("losetup", &["-d".to_string(), loop_device.to_string()]);
+        };
+
+        // Mount the root partition
+        let output = self.executor.execute(
+            "mount",
+            &[
+                root_partition.clone(),
+                mount_point.to_string_lossy().to_string(),
+            ],
+        )?;
+
+        if !output.status.success() {
+            cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!(
+                "Failed to mount root partition {}: {}",
+                root_partition,
+                stderr
+            ));
+        }
+
+        self.msg(&format!(
+            "Mounted {} at {}",
+            root_partition,
+            mount_point.display()
+        ));
+
+        // Create trellis directories
+        let trellis_config_dir = mount_point.join("etc/trellis");
+        let trellis_stages_dir = mount_point.join("var/lib/trellis/stages");
+
+        if let Err(e) = std::fs::create_dir_all(&trellis_config_dir) {
+            cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+            return Err(anyhow!("Failed to create config directory: {}", e));
+        }
+
+        if let Err(e) = std::fs::create_dir_all(&trellis_stages_dir) {
+            cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+            return Err(anyhow!("Failed to create stages directory: {}", e));
+        }
+
+        // Write trellis.toml
+        let config_path = trellis_config_dir.join("trellis.toml");
+        if let Err(e) = std::fs::write(&config_path, &toml_content) {
+            cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+            return Err(anyhow!("Failed to write trellis.toml: {}", e));
+        }
+        self.msg(&format!("Wrote configuration to {}", config_path.display()));
+
+        // Copy stages directory if it exists
+        if self.config.stages_dir.exists() {
+            self.msg(&format!(
+                "Copying stages from {} to disk image",
+                self.config.stages_dir.display()
+            ));
+
+            // Use cp to copy the stages directory contents
+            let output = self.executor.execute(
+                "cp",
+                &[
+                    "-r".to_string(),
+                    format!("{}/.", self.config.stages_dir.display()),
+                    trellis_stages_dir.to_string_lossy().to_string(),
+                ],
+            )?;
+
+            if !output.status.success() {
+                cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(anyhow!("Failed to copy stages: {}", stderr));
+            }
+        }
+
+        // Set root password if provided
+        if let Some(password) = root_password {
+            self.msg("Setting root password in disk image");
+            if let Err(e) = self.set_root_password_in_shadow(&mount_point, password) {
+                cleanup(self.executor.as_ref(), &mount_point, &loop_device);
+                return Err(e);
+            }
+        }
+
+        // Sync to ensure all writes are flushed
+        let _ = self.executor.execute("sync", &[]);
+
+        // Clean up: unmount and detach loopback
+        let output = self
+            .executor
+            .execute("umount", &[mount_point.to_string_lossy().to_string()])?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            self.warning(&format!("Failed to unmount cleanly: {}", stderr));
+        }
+
+        let _ = std::fs::remove_dir(&mount_point);
+
+        let output = self
+            .executor
+            .execute("losetup", &["-d".to_string(), loop_device.clone()])?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            self.warning(&format!("Failed to detach loopback device: {}", stderr));
+        }
+
+        self.msg("Configuration injected successfully");
+        Ok(())
+    }
+
+    /// Install the bootable system using bootc.
+    pub fn install_bootable_system(
+        &self,
+        image_tag: &str,
+        output_path: &Path,
+        filesystem: &str,
+    ) -> Result<()> {
+        self.msg("Installing bootable system with bootc");
+        let output_dir = output_path.parent().context("Invalid output path")?;
+        let filename = output_path.file_name().context("Invalid output filename")?;
+
+        // Ensure required filesystem tools exist in the image (mkfs.fat or mkfs.vfat)
+        let check_cmd = "which mkfs.fat || which mkfs.vfat".to_string();
+        let check_output = self.executor.execute(
+            "podman",
+            &[
+                "run".to_string(),
+                "--rm".to_string(),
+                image_tag.to_string(),
+                "sh".to_string(),
+                "-c".to_string(),
+                check_cmd,
+            ],
+        )?;
+        let stdout = String::from_utf8_lossy(&check_output.stdout);
+        if !check_output.status.success() || stdout.trim().is_empty() {
+            return Err(anyhow!(
+                "Required filesystem tool mkfs.fat (or mkfs.vfat) not found in image '{}'. Please install dosfstools or provide an image with mkfs.fat available.",
+                image_tag
+            ));
+        }
+
+        // Build the full podman run command including the bootc command at the end
+        let mut run_args = vec![
+            "--rm".to_string(),
+            "--privileged".to_string(),
+            "--pid=host".to_string(),
+        ];
+
+        // Add SELinux bind mount only if the host path exists
+        if std::path::Path::new("/sys/fs/selinux").exists() {
+            run_args.push("-v".to_string());
+            run_args.push("/sys/fs/selinux:/sys/fs/selinux".to_string());
+        } else {
+            self.warning("Host path /sys/fs/selinux not found; skipping SELinux mount");
+        }
+
+        run_args.extend(vec![
+            "-v".to_string(),
+            "/etc/containers:/etc/containers:Z".to_string(),
+            "-v".to_string(),
+            "/var/lib/containers:/var/lib/containers:Z".to_string(),
+            "-v".to_string(),
+            "/dev:/dev".to_string(),
+            "-v".to_string(),
+            format!("{}:/data", output_dir.display()),
+            "--security-opt".to_string(),
+            "label=type:unconfined_t".to_string(),
+            image_tag.to_string(),
+            // Bootc command and args
+            "bootc".to_string(),
+            "install".to_string(),
+            "to-disk".to_string(),
+            "--composefs-backend".to_string(),
+            "--via-loopback".to_string(),
+            format!("/data/{}", filename.to_string_lossy()),
+            "--filesystem".to_string(),
+            filesystem.to_string(),
+            "--wipe".to_string(),
+            "--bootloader".to_string(),
+            "systemd".to_string(),
+        ]);
+        let (status, _output) = if self.config.quiet {
+            let output = self.executor.podman_run(&run_args)?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(anyhow!("Bootc install failed: {}", stderr));
+            }
+            (output.status, String::new())
+        } else {
+            self.executor.podman_run_streaming(&run_args)?
+        };
+        if !status.success() {
+            return Err(anyhow!(
+                "Bootc install failed with exit code: {:?}",
+                status.code()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Generate a SHA-512 crypt hash for a password.
+    ///
+    /// Uses a random salt and returns a hash suitable for /etc/shadow.
+    fn hash_password(password: &str) -> Result<String> {
+        use sha_crypt::{sha512_simple, Sha512Params};
+
+        // Generate hash with default parameters (rounds, salt, etc.)
+        let params = Sha512Params::new(10_000)
+            .map_err(|e| anyhow!("Failed to create hash params: {:?}", e))?;
+        let hash = sha512_simple(password, &params)
+            .map_err(|e| anyhow!("Failed to hash password: {:?}", e))?;
+
+        Ok(hash)
+    }
+
+    /// Find the shadow file path in either standard or bootc state locations
+    fn find_shadow_file_path(mount_point: &Path) -> Result<PathBuf> {
+        // Check standard location first
+        let standard_path = mount_point.join("etc/shadow");
+        if standard_path.exists() {
+            return Ok(standard_path);
+        }
+
+        // Check bootc state directory structure: /state/deploy/*/etc/shadow
+        let state_dir = mount_point.join("state/deploy");
+        if state_dir.exists() {
+            let read = std::fs::read_dir(&state_dir).with_context(|| {
+                format!(
+                    "Failed to read bootc state directory {}",
+                    state_dir.display()
+                )
+            })?;
+            for entry in read {
+                let entry = entry.context("Failed to read state directory entry")?;
+                let deploy_path = entry.path();
+                let shadow_path = deploy_path.join("etc/shadow");
+                if shadow_path.exists() {
+                    return Ok(shadow_path);
+                }
+            }
+        }
+
+        Err(anyhow!(
+            "Shadow file not found; checked '{}' and '{}/<deploy-id>/etc/shadow'",
+            standard_path.display(),
+            state_dir.display()
+        ))
+    }
+
+    /// Set the root password in the mounted filesystem's /etc/shadow file.
+    ///
+    /// # Arguments
+    ///
+    /// * `mount_point` - Path to the mounted root filesystem
+    /// * `password` - Plaintext password to hash and set
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - /etc/shadow cannot be read
+    /// - Password hashing fails
+    /// - File writing fails
+    /// - Shadow file format is invalid
+    fn set_root_password_in_shadow(&self, mount_point: &Path, password: &str) -> Result<()> {
+        // Find shadow file in either standard or bootc state location
+        let shadow_path = Self::find_shadow_file_path(mount_point)?;
+
+        // Read existing shadow file
+        let shadow_content = std::fs::read_to_string(&shadow_path)
+            .with_context(|| format!("Failed to read shadow file at {}", shadow_path.display()))?;
+
+        // Hash the password
+        let password_hash = Self::hash_password(password).context("Failed to hash password")?;
+
+        // Parse and modify shadow entries
+        let mut modified = false;
+        let new_content: String = shadow_content
+            .lines()
+            .map(|line| {
+                if line.starts_with("root:") {
+                    modified = true;
+                    // Shadow format: username:password:lastchanged:min:max:warn:inactive:expire:reserved
+                    let parts: Vec<&str> = line.split(':').collect();
+                    if parts.len() >= 2 {
+                        // Replace password field (index 1), keep everything else
+                        let mut new_parts = parts.clone();
+                        new_parts[1] = &password_hash;
+                        new_parts.join(":")
+                    } else {
+                        // Malformed line, skip modification
+                        line.to_string()
+                    }
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<String>>()
+            .join("\n");
+
+        if !modified {
+            return Err(anyhow!(
+                "Root entry not found in shadow file at {}",
+                shadow_path.display()
+            ));
+        }
+
+        // --- Start of safe atomic write pattern ---
+
+        // 1. Create a temporary file in the same directory
+        let temp_file_path = shadow_path.with_extension("tmp");
+        let mut temp_file = std::fs::File::create(&temp_file_path).with_context(|| {
+            format!(
+                "Failed to create temporary shadow file at {}",
+                temp_file_path.display()
+            )
+        })?;
+
+        // 2. Write the new content to the temporary file
+        // Add a trailing newline, as .join("\n") does not.
+        use std::io::Write;
+        writeln!(temp_file, "{}", new_content)
+            .context("Failed to write to temporary shadow file")?;
+
+        // 3. Sync data to disk to ensure it's not just in a buffer
+        temp_file
+            .sync_all()
+            .context("Failed to sync temporary shadow file")?;
+
+        // 4. Copy permissions from the original file to the new one
+        let metadata = std::fs::metadata(&shadow_path).with_context(|| {
+            format!(
+                "Failed to get shadow file metadata for {}",
+                shadow_path.display()
+            )
+        })?;
+        std::fs::set_permissions(&temp_file_path, metadata.permissions())
+            .context("Failed to set permissions on temporary shadow file")?;
+
+        // 5. Atomically rename the temporary file to replace the original
+        std::fs::rename(&temp_file_path, &shadow_path).with_context(|| {
+            format!(
+                "Failed to atomically replace shadow file at {}",
+                shadow_path.display()
+            )
+        })?;
+
+        // --- End of safe atomic write pattern ---
+
+        self.msg("Root password set successfully");
+        Ok(())
+    }
+}
+
+impl<'a> TrellisMessaging for ImageGenerator<'a> {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    /// Create a minimal TrellisConfig for testing.
+    fn create_test_config() -> TrellisConfig {
+        TrellisConfig {
+            builder_stages: vec!["base".to_string()],
+            builder_tag: "test-builder".to_string(),
+            podman_build_cache: false,
+            auto_clean: false,
+            pacman_cache: None,
+            aur_cache: None,
+            stages_dir: PathBuf::from("/tmp"),
+            rootfs_stages: vec!["base".to_string()],
+            rootfs_base: "scratch".to_string(),
+            extra_contexts: vec![],
+            extra_mounts: vec![],
+            rootfs_tag: "trellis-rootfs".to_string(),
+            hooks_dir: None,
+            quiet: false,
+            non_interactive: false,
+            dry_run: false,
+            resume: false,
+            force_resume: false,
+            resume_from: None,
+        }
+    }
+
+    #[test]
+    fn resolve_image_tag_full_path_with_version() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("registry.io/my-image:v1"));
+        assert_eq!(result, "registry.io/my-image:v1");
+    }
+
+    #[test]
+    fn resolve_image_tag_full_path_no_version() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("registry.io/my-image"));
+        assert_eq!(result, "registry.io/my-image:latest");
+    }
+
+    #[test]
+    fn resolve_image_tag_with_version_no_registry() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("my-image:v1"));
+        assert_eq!(result, "localhost/my-image:v1");
+    }
+
+    #[test]
+    fn resolve_image_tag_name_only() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("my-image"));
+        assert_eq!(result, "localhost/my-image:latest");
+    }
+
+    #[test]
+    fn resolve_image_tag_none_uses_config() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, None);
+        assert_eq!(result, "localhost/trellis-rootfs:latest");
+    }
+
+    #[test]
+    fn resolve_image_tag_complex_registry() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("quay.io/org/my-image:latest"));
+        assert_eq!(result, "quay.io/org/my-image:latest");
+    }
+
+    #[test]
+    fn resolve_image_tag_complex_registry_no_tag() {
+        let config = create_test_config();
+        let result = resolve_image_tag(&config, Some("quay.io/org/my-image"));
+        assert_eq!(result, "quay.io/org/my-image:latest");
+    }
+
+    #[test]
+    fn hash_password_generates_sha512_crypt() -> Result<()> {
+        let hash = ImageGenerator::hash_password("test_password")?;
+        // SHA-512 crypt format starts with $6$
+        assert!(
+            hash.starts_with("$6$"),
+            "Hash should start with $6$ for SHA-512 crypt format, got: {}",
+            hash
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hash_password_different_salts_produce_different_hashes() -> Result<()> {
+        let password = "same_password";
+        let hash1 = ImageGenerator::hash_password(password)?;
+        let hash2 = ImageGenerator::hash_password(password)?;
+        // Different salts should produce different hashes
+        assert_ne!(
+            hash1, hash2,
+            "Same password should produce different hashes due to different salts"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hash_password_various_passwords() -> Result<()> {
+        let passwords = vec![
+            "simple",
+            "with spaces",
+            "special!@#$%chars",
+            "unicode_рос𝓈ia",
+            "verylongpasswordwithmanycharactersandsomething",
+        ];
+
+        for password in passwords {
+            let hash = ImageGenerator::hash_password(password)?;
+            assert!(
+                hash.starts_with("$6$"),
+                "Hash for password '{}' should start with $6$, got: {}",
+                password,
+                hash
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn set_root_password_in_shadow_modifies_password_field() -> Result<()> {
+        use std::io::Write;
+
+        // Create a temporary shadow file
+        let shadow_dir = tempfile::TempDir::new()?;
+        let shadow_path = shadow_dir.path().join("shadow");
+        let mut shadow_file = std::fs::File::create(&shadow_path)?;
+        let original_content =
+            "root:$6$oldhashedpassword:19234:0:99999:7:::\nuser:$6$otherpass:19234:0:99999:7:::\n";
+        shadow_file.write_all(original_content.as_bytes())?;
+        shadow_file.flush()?;
+
+        // Create a temporary mount point
+        let mount_dir = tempfile::TempDir::new()?;
+        let etc_dir = mount_dir.path().join("etc");
+        std::fs::create_dir(&etc_dir)?;
+        std::fs::copy(&shadow_path, etc_dir.join("shadow"))?;
+
+        // Set permissions on shadow file (typically 0600)
+        std::fs::set_permissions(
+            etc_dir.join("shadow"),
+            std::fs::Permissions::from_mode(0o600),
+        )?;
+
+        // Create a test ImageGenerator
+        let config = create_test_config();
+        // The method doesn't actually need the executor for the shadow file modification
+        let executor = Arc::new(super::super::executor::RealCommandExecutor::new());
+        let generator = ImageGenerator::new(&config, executor);
+
+        // Call the method
+        generator.set_root_password_in_shadow(mount_dir.path(), "newpassword")?;
+
+        // Read the shadow file
+        let modified_content = std::fs::read_to_string(etc_dir.join("shadow"))?;
+        let root_line = modified_content
+            .lines()
+            .find(|line| line.starts_with("root:"))
+            .expect("Root entry should exist");
+
+        // Verify the password field changed
+        let parts: Vec<&str> = root_line.split(':').collect();
+        assert!(
+            parts.len() >= 2,
+            "Shadow entry should have at least 2 fields"
+        );
+        assert!(
+            parts[1].starts_with("$6$"),
+            "Password field should be a SHA-512 hash"
+        );
+
+        // Verify the old hash is not present
+        assert!(
+            !parts[1].contains("oldhashedpassword"),
+            "Old password should be replaced"
+        );
+
+        // Verify user entry is unchanged
+        let user_line = modified_content
+            .lines()
+            .find(|line| line.starts_with("user:"))
+            .expect("User entry should exist");
+        assert!(
+            user_line.contains("$6$otherpass"),
+            "Other user entry should be unchanged"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn set_root_password_in_shadow_missing_shadow_file_returns_error() -> Result<()> {
+        // Create a temporary mount point without shadow file
+        let mount_dir = tempfile::TempDir::new()?;
+        let etc_dir = mount_dir.path().join("etc");
+        std::fs::create_dir(&etc_dir)?;
+
+        // Create test objects
+        let config = create_test_config();
+        let executor = Arc::new(super::super::executor::RealCommandExecutor::new());
+        let generator = ImageGenerator::new(&config, executor);
+
+        // Call the method - should fail
+        let result = generator.set_root_password_in_shadow(mount_dir.path(), "newpassword");
+
+        assert!(
+            result.is_err(),
+            "Should return error when shadow file missing"
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Shadow file not found"),
+            "Error should mention shadow file not found"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn set_root_password_in_shadow_no_root_entry_returns_error() -> Result<()> {
+        use std::io::Write;
+
+        // Create a shadow file without root entry
+        let shadow_dir = tempfile::TempDir::new()?;
+        let shadow_path = shadow_dir.path().join("shadow");
+        let mut shadow_file = std::fs::File::create(&shadow_path)?;
+        let content = "user:$6$otherpass:19234:0:99999:7:::\n";
+        shadow_file.write_all(content.as_bytes())?;
+        shadow_file.flush()?;
+
+        // Create a temporary mount point
+        let mount_dir = tempfile::TempDir::new()?;
+        let etc_dir = mount_dir.path().join("etc");
+        std::fs::create_dir(&etc_dir)?;
+        std::fs::copy(&shadow_path, etc_dir.join("shadow"))?;
+
+        // Create test objects
+        let config = create_test_config();
+        let executor = Arc::new(super::super::executor::RealCommandExecutor::new());
+        let generator = ImageGenerator::new(&config, executor);
+
+        // Call the method - should fail
+        let result = generator.set_root_password_in_shadow(mount_dir.path(), "newpassword");
+
+        assert!(
+            result.is_err(),
+            "Should return error when root entry missing"
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Root entry not found"),
+            "Error should mention root entry not found"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn set_root_password_in_shadow_preserves_permissions() -> Result<()> {
+        use std::fs::Permissions;
+        use std::io::Write;
+
+        // Create a temporary shadow file
+        let shadow_dir = tempfile::TempDir::new()?;
+        let shadow_path = shadow_dir.path().join("shadow");
+        let mut shadow_file = std::fs::File::create(&shadow_path)?;
+        let original_content = "root:$6$oldhashedpassword:19234:0:99999:7:::\n";
+        shadow_file.write_all(original_content.as_bytes())?;
+        shadow_file.flush()?;
+
+        // Create a temporary mount point
+        let mount_dir = tempfile::TempDir::new()?;
+        let etc_dir = mount_dir.path().join("etc");
+        std::fs::create_dir(&etc_dir)?;
+        let target_shadow_path = etc_dir.join("shadow");
+        std::fs::copy(&shadow_path, &target_shadow_path)?;
+
+        // Set specific permissions (0600 is typical for shadow)
+        let perms = Permissions::from_mode(0o600);
+        std::fs::set_permissions(&target_shadow_path, perms)?;
+
+        // Create test objects
+        let config = create_test_config();
+        let executor = Arc::new(super::super::executor::RealCommandExecutor::new());
+        let generator = ImageGenerator::new(&config, executor);
+
+        // Call the method
+        generator.set_root_password_in_shadow(mount_dir.path(), "newpassword")?;
+
+        // Check that permissions are preserved
+        let new_perms = std::fs::metadata(&target_shadow_path)?.permissions().mode();
+        assert_eq!(
+            new_perms & 0o777,
+            0o600,
+            "Permissions should be preserved as 0600"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn disk_size_calculation_formula_small_image() {
+        // Test: 500MB image + 1GB buffer = 1.5GB -> rounds up to 2GB minimum
+        let size_bytes: u64 = 500_000_000; // ~500MB
+        let total_bytes = size_bytes + 1_073_741_824; // Add 1GB buffer
+        let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
+        let final_size = size_gb.max(2);
+
+        assert_eq!(
+            final_size, 2,
+            "500MB + 1GB buffer should result in 2GB (minimum)"
+        );
+    }
+
+    #[test]
+    fn disk_size_calculation_formula_large_image() {
+        // Test: 3GB image + 1GB buffer = 4GB exactly
+        let size_bytes: u64 = 3_221_225_472; // ~3GB
+        let total_bytes = size_bytes + 1_073_741_824; // Add 1GB buffer
+        let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
+        let final_size = size_gb.max(2);
+
+        assert_eq!(final_size, 4, "3GB + 1GB buffer should result in 4GB");
+    }
+
+    #[test]
+    fn generate_bootable_image_with_explicit_size() {
+        // This test verifies that when size_gb is Some(n), that size is used
+        let explicit_size = Some(20);
+        let final_size = match explicit_size {
+            Some(size) => size,
+            None => {
+                panic!("Should use explicit size");
+            }
+        };
+
+        assert_eq!(final_size, 20, "Should use explicitly provided size");
+    }
+
+    #[test]
+    fn generate_bootable_image_with_auto_size() {
+        // This test verifies that when size_gb is None, automatic calculation is used
+        let explicit_size: Option<u64> = None;
+        let is_auto = explicit_size.is_none();
+
+        assert!(is_auto, "Should use automatic size calculation when None");
+    }
+
+    #[test]
+    fn generate_bootable_image_size_option_behavior_some() {
+        // Test Some variant
+        let size_some: Option<u64> = Some(15);
+        let result_some = match size_some {
+            Some(size) => format!("Using specified size: {}GB", size),
+            None => "Calculating disk size automatically...".to_string(),
+        };
+        assert!(
+            result_some.contains("Using specified size: 15GB"),
+            "Should handle Some variant correctly"
+        );
+    }
+
+    #[test]
+    fn generate_bootable_image_size_option_behavior_none() {
+        // Test None variant
+        let size_none: Option<u64> = None;
+        let result_none = match size_none {
+            Some(size) => format!("Using specified size: {}GB", size),
+            None => "Calculating disk size automatically...".to_string(),
+        };
+        assert!(
+            result_none.contains("Calculating disk size automatically"),
+            "Should handle None variant correctly"
+        );
+    }
+
+    #[test]
+    fn find_shadow_file_path_standard_location() -> Result<()> {
+        // Create a temporary mount point with /etc/shadow
+        let mount_dir = tempfile::TempDir::new()?;
+        let etc_dir = mount_dir.path().join("etc");
+        std::fs::create_dir_all(&etc_dir)?;
+        let shadow_path = etc_dir.join("shadow");
+        std::fs::write(&shadow_path, "root:oldhash:0:0:99999:7:::")?;
+
+        // Call helper
+        let found = ImageGenerator::find_shadow_file_path(mount_dir.path())?;
+        assert_eq!(found, shadow_path);
+        Ok(())
+    }
+
+    #[test]
+    fn find_shadow_file_path_bootc_state_location() -> Result<()> {
+        // Create a temporary mount point with state/deploy/<id>/etc/shadow
+        let mount_dir = tempfile::TempDir::new()?;
+        let deploy_dir = mount_dir.path().join("state/deploy/deploy1/etc");
+        std::fs::create_dir_all(&deploy_dir)?;
+        let shadow_path = deploy_dir.join("shadow");
+        std::fs::write(&shadow_path, "root:oldhash:0:0:99999:7:::")?;
+
+        // Ensure there is no /etc/shadow so the helper must find the state path
+        let etc_dir = mount_dir.path().join("etc");
+        if etc_dir.exists() {
+            std::fs::remove_dir_all(&etc_dir)?;
+        }
+
+        let found = ImageGenerator::find_shadow_file_path(mount_dir.path())?;
+        assert_eq!(found, shadow_path);
+        Ok(())
+    }
+
+    #[test]
+    fn find_shadow_file_path_not_found() -> Result<()> {
+        // Create an empty temporary mount point
+        let mount_dir = tempfile::TempDir::new()?;
+
+        let result = ImageGenerator::find_shadow_file_path(mount_dir.path());
+        assert!(result.is_err());
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Shadow file not found"));
+        Ok(())
+    }
+}

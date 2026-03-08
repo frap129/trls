@@ -420,6 +420,7 @@ fn test_rootfs_base_functionality_first_stage() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -456,6 +457,7 @@ fn test_rootfs_base_functionality_subsequent_stages() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -491,6 +493,7 @@ fn test_rootfs_base_with_default_scratch() {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -533,6 +536,7 @@ fn test_rootfs_base_with_custom_images() {
             dry_run: false,
             resume: false,
             force_resume: false,
+            resume_from: None,
         };
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());

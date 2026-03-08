@@ -175,5 +175,6 @@ pub fn create_test_config(stages_dir: &Path) -> TrellisConfig {
         dry_run: false,
         resume: false,
         force_resume: false,
+        resume_from: None,
     }
 }

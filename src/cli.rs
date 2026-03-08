@@ -86,9 +86,6 @@ pub enum Commands {
         /// Force resume even when the checkpoint is stale or potentially unsafe
         #[arg(long)]
         force_resume: bool,
-        /// Resume from a specific named stage instead of auto-detecting
-        #[arg(long, value_name = "STAGE")]
-        resume_from: Option<String>,
     },
     /// Remove unused container images
     Clean {
@@ -106,8 +103,31 @@ pub enum Commands {
         /// Force resume even when the checkpoint is stale or potentially unsafe
         #[arg(long)]
         force_resume: bool,
-        /// Resume from a specific named stage instead of auto-detecting
-        #[arg(long, value_name = "STAGE")]
-        resume_from: Option<String>,
+    },
+    /// Generate a bootable disk image from a built container
+    Image {
+        /// Container image tag to use for disk image generation
+        #[arg(long)]
+        build: Option<String>,
+
+        /// Output disk image file name
+        #[arg(long)]
+        image: Option<String>,
+
+        /// Output directory for the disk image
+        #[arg(long, default_value = ".")]
+        output: String,
+
+        /// Filesystem type for the root partition
+        #[arg(long, default_value = "ext4")]
+        filesystem: String,
+
+        /// Disk image size in bytes (auto-detected from container if omitted)
+        #[arg(long)]
+        size: Option<u64>,
+
+        /// Root password to set in the generated image
+        #[arg(long)]
+        root_password: Option<String>,
     },
 }
