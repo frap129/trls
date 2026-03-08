@@ -122,7 +122,7 @@ pub enum Commands {
         #[arg(long, default_value = "ext4")]
         filesystem: String,
 
-        /// Disk image size in bytes (auto-detected from container if omitted)
+        /// Disk image size in gigabytes (auto-detected from container if omitted)
         #[arg(long)]
         size: Option<u64>,
 
