@@ -75,6 +75,7 @@ pub mod common;
 pub mod constants;
 pub mod discovery;
 pub mod errors;
+pub mod execution;
 pub mod executor;
 pub mod resume;
 pub mod runner;

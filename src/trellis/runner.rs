@@ -1,7 +1,10 @@
 use anyhow::{anyhow, Context, Result};
 use std::sync::Arc;
 
-use super::{common::TrellisMessaging, constants::containers, errors, executor::CommandExecutor};
+use super::{
+    common::TrellisMessaging, constants::containers, execution::execute_with_dispatch,
+    executor::CommandExecutor,
+};
 use crate::config::TrellisConfig;
 
 /// Container capabilities enum for type safety.
@@ -103,28 +106,18 @@ impl<'a> ContainerRunner<'a> {
             .args(args)
             .run_args();
 
-        if self.config.quiet {
-            // Use regular execution to capture output when quiet
-            let output = self
-                .executor
-                .podman_run(&run_args)
-                .context("Failed to execute podman run command")?;
+        let executor = Arc::clone(&self.executor);
+        let executor2 = Arc::clone(&self.executor);
+        let args1 = run_args.clone();
+        let args2 = run_args;
 
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
-            }
-        } else {
-            // Use streaming execution to show live output
-            let (status, stderr) = self
-                .executor
-                .podman_run_streaming(&run_args)
-                .context("Failed to execute podman run command")?;
-
-            if !status.success() {
-                return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
-            }
-        }
+        execute_with_dispatch(
+            self.config.quiet,
+            "podman run",
+            "Failed to execute podman run command",
+            move || executor.podman_run(&args1),
+            move || executor2.podman_run_streaming(&args2),
+        )?;
 
         Ok(())
     }
@@ -136,39 +129,24 @@ impl<'a> ContainerRunner<'a> {
         // Check if bootc is available
         self.validate_bootc_available()?;
 
-        let args = vec!["upgrade".to_string()];
-        if self.config.quiet {
-            // Use regular execution to capture output when quiet
-            let output = self
-                .executor
-                .bootc(&args)
-                .context("Failed to execute bootc upgrade")?;
+        let upgrade_args = vec!["upgrade".to_string()];
+        let executor = Arc::clone(&self.executor);
+        let executor2 = Arc::clone(&self.executor);
+        let args1 = upgrade_args.clone();
+        let args2 = upgrade_args;
 
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                return Err(anyhow!(
-                    "{}",
-                    errors::enrich_error("bootc upgrade", &stderr)
-                ));
-            }
-        } else {
-            // Use streaming execution to show live output
-            let (status, stderr) = self
-                .executor
-                .bootc_streaming(&args)
-                .context("Failed to execute bootc upgrade")?;
-
-            if !status.success() {
-                return Err(anyhow!(
-                    "{}",
-                    errors::enrich_error("bootc upgrade", &stderr)
-                ));
-            }
-        }
+        execute_with_dispatch(
+            self.config.quiet,
+            "bootc upgrade",
+            "Failed to execute bootc upgrade",
+            move || executor.bootc(&args1),
+            move || executor2.bootc_streaming(&args2),
+        )?;
 
         self.msg("Update completed successfully");
         Ok(())
     }
+
 
     /// Validates that the specified container image exists.
     fn validate_container_exists(&self, container_tag: &str) -> Result<()> {

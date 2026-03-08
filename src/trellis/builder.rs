@@ -1,9 +1,9 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use std::{fs, sync::Arc};
 
 use super::{
-    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery, errors,
-    executor::CommandExecutor,
+    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery,
+    execution::execute_with_dispatch, executor::CommandExecutor,
 };
 use crate::config::TrellisConfig;
 
@@ -242,28 +242,19 @@ impl<'a> ContainerBuilder<'a> {
 
             // Execute build using injected executor
             let build_args = builder.build_args();
-            if self.config.quiet {
-                // Use regular execution to capture output when quiet
-                let output = self
-                    .executor
-                    .podman_build(&build_args)
-                    .with_context(|| format!("Failed to build stage: {build_stage}"))?;
+            let context_msg = format!("Failed to build stage: {build_stage}");
+            let executor = Arc::clone(&self.executor);
+            let executor2 = Arc::clone(&self.executor);
+            let args1 = build_args.clone();
+            let args2 = build_args;
 
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                    return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
-                }
-            } else {
-                // Use streaming execution to show live output
-                let (status, stderr) = self
-                    .executor
-                    .podman_build_streaming(&build_args)
-                    .with_context(|| format!("Failed to build stage: {build_stage}"))?;
-
-                if !status.success() {
-                    return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
-                }
-            }
+            execute_with_dispatch(
+                self.config.quiet,
+                "podman build",
+                &context_msg,
+                move || executor.podman_build(&args1),
+                move || executor2.podman_build_streaming(&args2),
+            )?;
 
             last_stage = tag;
         }
