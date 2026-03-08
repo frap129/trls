@@ -377,70 +377,31 @@ fn get_image_created_time(tag: &str, executor: &Arc<dyn CommandExecutor>) -> Res
 
 /// Parses an RFC 3339 timestamp string into SystemTime.
 fn parse_rfc3339_timestamp(timestamp: &str) -> Result<SystemTime> {
-    // Simple RFC 3339 parsing (podman outputs ISO 8601 format)
-    // Format: "2024-01-15T10:30:00.123456789Z" or "2024-01-15 10:30:00.123456789 +0000 UTC"
-    use std::time::{Duration, UNIX_EPOCH};
+    use chrono::{DateTime, Utc};
 
-    // Try parsing common podman timestamp formats
+    // Clean up common podman timestamp formats to standard RFC 3339
     let cleaned = timestamp
         .trim()
         .replace(" +0000 UTC", "Z")
-        .replace(" UTC", "Z");
+        .replace(" UTC", "Z")
+        .replace(' ', "T"); // Handle space separator between date and time
 
-    // Extract datetime parts
-    let parts: Vec<&str> = cleaned.split(['T', ' ']).collect();
+    // Parse using chrono's RFC 3339 parser
+    let datetime = DateTime::parse_from_rfc3339(&cleaned)
+        .or_else(|_| {
+            // Try parsing without timezone for timestamps like "2024-01-15T10:30:00"
+            let with_z = if cleaned.ends_with('Z') {
+                cleaned.clone()
+            } else {
+                format!("{}Z", cleaned)
+            };
+            DateTime::parse_from_rfc3339(&with_z)
+        })
+        .with_context(|| format!("Failed to parse timestamp: {}", timestamp))?;
 
-    if parts.len() < 2 {
-        anyhow::bail!("Invalid timestamp format: {}", timestamp);
-    }
-
-    let date_parts: Vec<u32> = parts[0].split('-').filter_map(|s| s.parse().ok()).collect();
-
-    if date_parts.len() != 3 {
-        anyhow::bail!("Invalid date format: {}", parts[0]);
-    }
-
-    let time_str = parts[1].trim_end_matches('Z');
-    let time_parts: Vec<&str> = time_str.split(':').collect();
-
-    if time_parts.len() < 3 {
-        anyhow::bail!("Invalid time format: {}", parts[1]);
-    }
-
-    let hour: u32 = time_parts[0].parse().context("Invalid hour")?;
-    let minute: u32 = time_parts[1].parse().context("Invalid minute")?;
-    let second_parts: Vec<&str> = time_parts[2].split('.').collect();
-    let second: u32 = second_parts[0].parse().context("Invalid second")?;
-
-    // Calculate days since Unix epoch (simplified, not handling all edge cases)
-    let year = date_parts[0];
-    let month = date_parts[1];
-    let day = date_parts[2];
-
-    // Days from years (simplified leap year handling)
-    let mut days: u64 = 0;
-    for y in 1970..year {
-        days += if is_leap_year(y) { 366 } else { 365 };
-    }
-
-    // Days from months
-    let month_days = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    for m in 1..month {
-        days += month_days[m as usize] as u64;
-        if m == 2 && is_leap_year(year) {
-            days += 1;
-        }
-    }
-
-    days += (day - 1) as u64;
-
-    let secs = days * 86400 + hour as u64 * 3600 + minute as u64 * 60 + second as u64;
-
-    Ok(UNIX_EPOCH + Duration::from_secs(secs))
-}
-
-fn is_leap_year(year: u32) -> bool {
-    (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
+    // Convert to SystemTime
+    let utc: DateTime<Utc> = datetime.into();
+    Ok(utc.into())
 }
 
 /// Formats a confirmation message for a safe resume checkpoint.
@@ -558,13 +519,5 @@ mod tests {
     fn test_parse_rfc3339_timestamp_with_utc_suffix() {
         let result = parse_rfc3339_timestamp("2024-01-15 10:30:00.123456789 +0000 UTC");
         assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_is_leap_year() {
-        assert!(is_leap_year(2000));
-        assert!(is_leap_year(2024));
-        assert!(!is_leap_year(1900));
-        assert!(!is_leap_year(2023));
     }
 }
