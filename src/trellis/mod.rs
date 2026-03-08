@@ -83,6 +83,7 @@ pub mod runner;
 
 pub use builder::ContainerBuilder;
 pub use cleaner::ImageCleaner;
+#[allow(unused_imports)] // Re-exported for public API; used by callers outside this crate
 pub use image_generator::resolve_image_tag;
 pub use runner::ContainerRunner;
 

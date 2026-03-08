@@ -83,6 +83,7 @@ pub struct TrellisConfig {
     pub resume: bool,
     pub force_resume: bool,
     /// Target stage name for --resume-from (overrides auto-detection)
+    #[allow(dead_code)] // Config field parsed from CLI; used when --resume-from is implemented
     pub resume_from: Option<String>,
 }
 

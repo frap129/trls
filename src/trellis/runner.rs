@@ -147,7 +147,6 @@ impl<'a> ContainerRunner<'a> {
         Ok(())
     }
 
-
     /// Validates that the specified container image exists.
     fn validate_container_exists(&self, container_tag: &str) -> Result<()> {
         let full_tag = format!("{}{container_tag}", containers::LOCALHOST_PREFIX);
