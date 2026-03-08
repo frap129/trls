@@ -4,12 +4,11 @@
 
 mod common;
 
-use common::mocks::*;
+use common::{create_test_config, mocks::*};
 use std::{fs, sync::Arc};
 use tempfile::TempDir;
 use trellis::{
     cli::{Cli, Commands},
-    config::TrellisConfig,
     trellis::{
         builder::{BuildType, ContainerBuilder},
         cleaner::ImageCleaner,
@@ -20,29 +19,6 @@ use trellis::{
     TrellisApp,
 };
 
-fn create_error_test_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
-}
-
 #[test]
 fn test_builder_with_invalid_containerfile_content() {
     let temp_dir = TempDir::new().unwrap();
@@ -51,7 +27,7 @@ fn test_builder_with_invalid_containerfile_content() {
     let containerfile_path = temp_dir.path().join("Containerfile.invalid");
     fs::write(&containerfile_path, "INVALID DOCKERFILE CONTENT").unwrap();
 
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let mut mock = MockCommandExecutor::new();
     mock.expect_podman_build_streaming()
         .returning(|_| Ok(create_failure_streaming("Build failed")));
@@ -68,7 +44,7 @@ fn test_builder_with_invalid_containerfile_content() {
 #[test]
 fn test_cleaner_with_malformed_image_output() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock = MockCommandExecutor::new();
     let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -98,7 +74,7 @@ fn test_cleaner_with_malformed_image_output() {
 #[test]
 fn test_runner_with_non_existent_command() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock = MockCommandExecutor::new();
     mock.expect_execute()
@@ -129,7 +105,7 @@ fn test_discovery_with_permission_denied() {
         fs::set_permissions(&restricted_dir, perms).unwrap();
     }
 
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Should handle permission errors gracefully
@@ -196,7 +172,7 @@ fn test_trellis_with_all_operations_failing() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock = MockCommandExecutor::new();
     mock.expect_podman_build_streaming()
@@ -238,7 +214,7 @@ fn test_builder_with_extremely_long_stage_names() {
     match fs::write(&containerfile_path, "FROM alpine") {
         Ok(()) => {
             // File created successfully, continue with test
-            let config = create_error_test_config(&temp_dir);
+            let config = create_test_config(temp_dir.path());
 
             // Create mock that expects the long stage name
             let mut mock = MockCommandExecutor::new();
@@ -286,7 +262,7 @@ fn test_discovery_with_circular_symlinks() {
         let _ = fs::symlink(&dir2, dir1.join("link_to_dir2"));
         let _ = fs::symlink(&dir1, dir2.join("link_to_dir1"));
 
-        let config = create_error_test_config(&temp_dir);
+        let config = create_test_config(temp_dir.path());
         let discovery = ContainerfileDiscovery::new(&config);
 
         // Should handle circular symlinks without infinite loop
@@ -298,7 +274,7 @@ fn test_discovery_with_circular_symlinks() {
 #[test]
 fn test_cleaner_with_special_character_image_names() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create images with special characters
     let special_images = vec![
@@ -324,7 +300,7 @@ fn test_cleaner_with_special_character_image_names() {
 #[test]
 fn test_runner_with_extremely_long_arguments() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock = MockCommandExecutor::new();
     mock.expect_execute()
@@ -401,7 +377,7 @@ fn test_app_with_invalid_stages_directory() {
 fn test_error_propagation_chain() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock = MockCommandExecutor::new();
     mock.expect_podman_build_streaming()
@@ -439,7 +415,7 @@ fn test_resource_cleanup_on_early_exit() {
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
     // Missing "final" to trigger early exit
 
-    let config = create_error_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 

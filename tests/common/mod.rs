@@ -136,3 +136,44 @@ impl TestVariation {
         config.podman_build_cache = self.podman_build_cache;
     }
 }
+
+// ============================================================================
+// Shared test config factory
+// ============================================================================
+
+/// Creates a standard TrellisConfig for testing with sensible defaults.
+///
+/// Takes a `stages_dir` path (typically from `TempDir::path()`) and returns
+/// a config suitable for most unit tests. Tests needing variations can mutate
+/// the returned config.
+///
+/// Default settings:
+/// - builder_stages: ["base"]
+/// - rootfs_stages: ["base", "final"]
+/// - rootfs_base: "scratch"
+/// - All flags (quiet, auto_clean, dry_run, resume, force_resume): false
+/// - non_interactive: false
+/// - podman_build_cache: false
+#[allow(dead_code)]
+pub fn create_test_config(stages_dir: &Path) -> TrellisConfig {
+    TrellisConfig {
+        stages_dir: stages_dir.to_path_buf(),
+        builder_stages: vec!["base".to_string()],
+        builder_tag: "test-builder".to_string(),
+        rootfs_stages: vec!["base".to_string(), "final".to_string()],
+        rootfs_tag: "test-rootfs".to_string(),
+        rootfs_base: "scratch".to_string(),
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+        hooks_dir: None,
+        pacman_cache: None,
+        aur_cache: None,
+        auto_clean: false,
+        podman_build_cache: false,
+        quiet: false,
+        non_interactive: false,
+        dry_run: false,
+        resume: false,
+        force_resume: false,
+    }
+}

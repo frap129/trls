@@ -5,33 +5,10 @@
 
 mod common;
 
-use common::mocks::*;
+use common::{create_test_config, mocks::*};
 use std::sync::Arc;
 use tempfile::TempDir;
-use trellis::{config::TrellisConfig, trellis::cleaner::ImageCleaner};
-
-fn create_cleaner_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
-}
+use trellis::trellis::cleaner::ImageCleaner;
 
 /// Format images output in pipe-delimited format for the new cleaner API.
 fn format_images_output(images: &[MockImageInfo]) -> String {
@@ -90,7 +67,7 @@ fn create_two_query_mock(
 #[test]
 fn test_image_cleaner_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
 
     let _cleaner = ImageCleaner::new(&config, executor);
@@ -100,7 +77,7 @@ fn test_image_cleaner_creation() {
 #[test]
 fn test_clean_all_success() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Setup: labeled images + all images (overlapping)
     let labeled = vec![MockImageInfo::new(
@@ -123,7 +100,7 @@ fn test_clean_all_success() {
 #[test]
 fn test_clean_all_no_images() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let executor = Arc::new(create_two_query_mock(vec![], vec![], true));
     let cleaner = ImageCleaner::new(&config, executor);
@@ -135,7 +112,7 @@ fn test_clean_all_no_images() {
 #[test]
 fn test_auto_clean_disabled() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.auto_clean = false;
 
     // With auto_clean disabled, should not even query images
@@ -152,7 +129,7 @@ fn test_auto_clean_disabled() {
 #[test]
 fn test_auto_clean_enabled() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.auto_clean = true;
 
     // Setup images - intermediate stages should be removed
@@ -177,7 +154,7 @@ fn test_auto_clean_enabled() {
 #[test]
 fn test_auto_clean_enabled_no_images() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.auto_clean = true;
 
     let executor = Arc::new(create_two_query_mock(vec![], vec![], true));
@@ -190,7 +167,7 @@ fn test_auto_clean_enabled_no_images() {
 #[test]
 fn test_clean_with_images_command_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -208,7 +185,7 @@ fn test_clean_with_images_command_failure() {
 #[test]
 fn test_clean_with_rmi_command_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create images that should be cleaned
     let labeled = vec![MockImageInfo::new(
@@ -255,7 +232,7 @@ fn test_clean_with_rmi_command_failure() {
 #[test]
 fn test_image_filtering_trellis_images() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create images with trellis prefixes (some labeled, some not)
     let labeled = vec![
@@ -279,7 +256,7 @@ fn test_image_filtering_trellis_images() {
 #[test]
 fn test_image_filtering_non_trellis_images() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create only non-trellis images
     let all = vec![
@@ -299,7 +276,7 @@ fn test_image_filtering_non_trellis_images() {
 #[test]
 fn test_custom_builder_and_rootfs_tags() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.builder_tag = "custom-builder".to_string();
     config.rootfs_tag = "custom-rootfs".to_string();
 
@@ -321,7 +298,7 @@ fn test_custom_builder_and_rootfs_tags() {
 #[test]
 fn test_batch_image_removal() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create multiple trellis images (all labeled)
     let images = vec![
@@ -365,7 +342,7 @@ fn test_batch_image_removal() {
 #[test]
 fn test_empty_image_list() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let executor = Arc::new(create_two_query_mock(vec![], vec![], true));
     let cleaner = ImageCleaner::new(&config, executor);
@@ -377,7 +354,7 @@ fn test_empty_image_list() {
 #[test]
 fn test_malformed_image_list() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -409,7 +386,7 @@ fn test_malformed_image_list() {
 #[test]
 fn test_images_command_stderr_output() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -427,7 +404,7 @@ fn test_images_command_stderr_output() {
 #[test]
 fn test_batch_removal_with_fallback_to_individual() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create multiple trellis images
     let images = vec![
@@ -480,7 +457,7 @@ fn test_batch_removal_with_fallback_to_individual() {
 #[test]
 fn test_single_image_removal_success() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Only one image to remove
     let images = vec![MockImageInfo::new(
@@ -499,7 +476,7 @@ fn test_single_image_removal_success() {
 #[test]
 fn test_single_image_removal_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Only one image to remove
     let images = vec![MockImageInfo::new(
@@ -541,7 +518,7 @@ fn test_single_image_removal_failure() {
 #[test]
 fn test_batch_removal_command_error_fallback() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create multiple trellis images
     let images = vec![
@@ -594,7 +571,7 @@ fn test_batch_removal_command_error_fallback() {
 #[test]
 fn test_clean_mode_auto_preserves_final_tags() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.auto_clean = true;
 
     // Include both final tags and intermediate images
@@ -658,7 +635,7 @@ fn test_clean_mode_auto_preserves_final_tags() {
 #[test]
 fn test_ownership_labeled_images_removed() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Labeled images (highest confidence)
     let labeled = vec![
@@ -702,7 +679,7 @@ fn test_ownership_labeled_images_removed() {
 #[test]
 fn test_ownership_prefix_matched_images_removed() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Prefix-matched images (no labels, but trellis-* prefix)
     let all = vec![
@@ -746,7 +723,7 @@ fn test_ownership_prefix_matched_images_removed() {
 #[test]
 fn test_ownership_configured_tag_no_label_no_prefix_unverifiable() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Custom configured tag without label and without trellis-* prefix
     // Should become unverifiable, NOT removed
@@ -787,7 +764,7 @@ fn test_ownership_configured_tag_no_label_no_prefix_unverifiable() {
 #[test]
 fn test_dry_run_skips_removal() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.dry_run = true;
 
     // Images that would be removed
@@ -828,7 +805,7 @@ fn test_dry_run_skips_removal() {
 #[test]
 fn test_in_use_image_skipped() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Images to attempt removal
     let labeled = vec![MockImageInfo::new(
@@ -873,7 +850,7 @@ fn test_in_use_image_skipped() {
 #[test]
 fn test_cleanup_summary_size_tracking() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Images with known sizes
     let labeled = vec![
@@ -895,7 +872,7 @@ fn test_cleanup_summary_size_tracking() {
 #[test]
 fn test_cleanup_summary_category_breakdown() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Mix of builder, stage, and final images with known sizes
     let labeled = vec![
@@ -918,7 +895,7 @@ fn test_cleanup_summary_category_breakdown() {
 #[test]
 fn test_auto_clean_preserves_final_tags_new_api() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.auto_clean = true;
 
     // Include both final tags (should be preserved) and intermediate images (removed)
@@ -967,7 +944,7 @@ fn test_auto_clean_preserves_final_tags_new_api() {
 #[test]
 fn test_clean_exit_success_with_unverifiable() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Mix: some removable, some unverifiable
     let labeled = vec![MockImageInfo::new(
@@ -1016,7 +993,7 @@ fn test_clean_exit_success_with_unverifiable() {
 #[test]
 fn test_rmi_without_force_flag() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let labeled = vec![MockImageInfo::new(
         "abc123",
@@ -1068,7 +1045,7 @@ fn test_rmi_without_force_flag() {
 #[test]
 fn test_custom_tag_without_trellis_prefix_no_label() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.rootfs_tag = "my-custom-rootfs".to_string(); // Custom tag without trellis-* prefix
 
     // Image exists but is NOT in labeled set
@@ -1109,7 +1086,7 @@ fn test_custom_tag_without_trellis_prefix_no_label() {
 #[test]
 fn test_custom_tag_with_label() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_cleaner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.rootfs_tag = "my-custom-rootfs".to_string();
 
     // Image IS in labeled set
@@ -1154,7 +1131,7 @@ fn test_custom_tag_with_label() {
 #[test]
 fn test_legacy_prefix_images_without_labels() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Multiple trellis-* prefixed images that are NOT in labeled set
     let all = vec![
@@ -1199,7 +1176,7 @@ fn test_legacy_prefix_images_without_labels() {
 #[test]
 fn test_mixed_confidence_levels() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Labeled images
     let labeled = vec![
@@ -1262,7 +1239,7 @@ fn test_mixed_confidence_levels() {
 #[test]
 fn test_all_images_in_use() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let labeled = vec![
         MockImageInfo::new("abc123", "localhost/trellis-builder-base", "latest"),
@@ -1311,7 +1288,7 @@ fn test_all_images_in_use() {
 #[test]
 fn test_podman_images_label_query_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
 
@@ -1336,7 +1313,7 @@ fn test_podman_images_label_query_failure() {
 #[test]
 fn test_zero_size_images() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Images with VirtualSize = 0
     let labeled = vec![
@@ -1357,7 +1334,7 @@ fn test_zero_size_images() {
 #[test]
 fn test_malformed_virtual_size() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     let call_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1400,7 +1377,7 @@ fn test_malformed_virtual_size() {
 #[test]
 fn test_empty_labeled_set_with_prefix_images() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_cleaner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // No labeled images, but prefix-matched images exist
     let all = vec![

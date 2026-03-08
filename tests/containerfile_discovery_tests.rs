@@ -4,37 +4,15 @@
 
 mod common;
 
+use common::create_test_config;
 use std::fs;
 use tempfile::TempDir;
-use trellis::{config::TrellisConfig, trellis::discovery::ContainerfileDiscovery};
-
-fn create_discovery_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
-}
+use trellis::trellis::discovery::ContainerfileDiscovery;
 
 #[test]
 fn test_containerfile_discovery_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let _discovery = ContainerfileDiscovery::new(&config);
     // Test passes if no panic occurs during creation
@@ -45,7 +23,7 @@ fn test_find_containerfile_in_root_directory() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base");
@@ -58,7 +36,7 @@ fn test_find_containerfile_in_subdirectory() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_nested_containerfiles(&temp_dir, &[("base", "base")]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base");
@@ -77,7 +55,7 @@ fn test_find_containerfile_prefers_subdirectory() {
     common::setup_test_containerfiles(&temp_dir, &["base"]);
     common::setup_nested_containerfiles(&temp_dir, &[("base", "base")]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base");
@@ -94,7 +72,7 @@ fn test_find_containerfile_not_found() {
     let temp_dir = TempDir::new().unwrap();
     // Don't create any containerfiles
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("missing");
@@ -119,7 +97,7 @@ fn test_find_containerfile_deep_nesting() {
     let containerfile_path = deep_path.join("Containerfile.deep");
     fs::write(&containerfile_path, "FROM alpine\nRUN echo 'deep nested'").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("deep");
@@ -148,7 +126,7 @@ fn test_find_containerfile_multiple_matches() {
     )
     .unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base");
@@ -211,7 +189,7 @@ fn test_validate_stages_all_exist() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -225,7 +203,7 @@ fn test_validate_stages_some_missing() {
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
     // Missing "final"
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -239,7 +217,7 @@ fn test_validate_stages_some_missing() {
 #[test]
 fn test_validate_stages_empty_list() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec![];
@@ -253,7 +231,7 @@ fn test_validate_stages_mixed_flat_and_nested() {
     common::setup_test_containerfiles(&temp_dir, &["base"]);
     common::setup_nested_containerfiles(&temp_dir, &[("gpu", "cuda"), ("features", "debug")]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec![
@@ -273,7 +251,7 @@ fn test_validate_stages_nested_syntax_missing() {
     // gpu:base and gpu:cuda should both use Containerfile.gpu (which exists)
     // but cpu:v1 should look for Containerfile.cpu (which doesn't exist)
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec![
@@ -303,7 +281,7 @@ fn test_find_containerfile_with_symlinks() {
         let _ = fs::symlink(temp_dir.path(), symlink_dir.join("link"));
     }
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base");
@@ -318,7 +296,7 @@ fn test_find_containerfile_case_sensitivity() {
     let containerfile_path = temp_dir.path().join("Containerfile.base");
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Search should be case sensitive
@@ -340,7 +318,7 @@ fn test_find_containerfile_special_characters() {
         .join(format!("Containerfile.{special_name}"));
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile(special_name);
@@ -359,7 +337,7 @@ fn test_find_containerfile_unicode_names() {
         .join(format!("Containerfile.{unicode_name}"));
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile(unicode_name);
@@ -381,7 +359,7 @@ fn test_find_containerfile_very_long_path() {
     let containerfile_path = long_path.join("Containerfile.deep");
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("deep");
@@ -395,7 +373,7 @@ fn test_validate_stages_error_message_content() {
     common::setup_test_containerfiles(&temp_dir, &["base"]);
     // Missing "tools" and "final"
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -424,7 +402,7 @@ fn test_recursive_search_depth_limit() {
     let containerfile_path = deep_path.join("Containerfile.deep");
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // This should either find the file or gracefully fail
@@ -455,7 +433,7 @@ fn test_duplicate_requested_stage_returns_error() {
     )
     .unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Request the "base" stage - should fail with ambiguous error
@@ -485,7 +463,7 @@ fn test_no_duplicate_stage_passes_validation() {
     // Create unique Containerfiles for each stage
     common::setup_test_containerfiles(&temp_dir, &["base", "desktop"]);
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Request both stages - should pass
@@ -512,7 +490,7 @@ fn test_unrequested_duplicate_stage_ignored() {
     let desktop_containerfile = temp_dir.path().join("Containerfile.desktop");
     fs::write(&desktop_containerfile, "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Only request "desktop" - duplicates in "base" should be ignored
@@ -542,7 +520,7 @@ fn test_multiple_ambiguous_stages_all_reported() {
     fs::create_dir_all(&desktop_subdir).unwrap();
     fs::write(desktop_subdir.join("Containerfile.desktop"), "FROM alpine").unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Request both ambiguous stages
@@ -584,7 +562,7 @@ fn test_duplicate_with_group_stage_syntax() {
     )
     .unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // Request using group:stage syntax - the GROUP is "mygroup", so duplicate check applies
@@ -624,7 +602,7 @@ fn test_find_containerfile_multiple_matches_still_works() {
     )
     .unwrap();
 
-    let config = create_discovery_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // find_containerfile should still return a result (picks one)

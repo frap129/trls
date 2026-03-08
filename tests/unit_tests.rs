@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 use tempfile::TempDir;
 
-use common::mocks::create_default_user_interaction;
+use common::{create_test_config, mocks::create_default_user_interaction};
 use trellis::{
     cli::{Cli, Commands},
     config::{merger::merge_optional_string, Config, TrellisConfig},
@@ -37,29 +37,6 @@ fn create_test_cli() -> Cli {
         config_path: None,
         skip_root_check: false,
         non_interactive: false,
-    }
-}
-
-fn create_test_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string(), "final".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
     }
 }
 
@@ -249,7 +226,7 @@ fn test_find_containerfile_in_subdir() {
     let containerfile_path = base_dir.join("Containerfile.base");
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base").unwrap();
@@ -262,7 +239,7 @@ fn test_find_containerfile_in_root() {
     let containerfile_path = temp_dir.path().join("Containerfile.base");
     fs::write(&containerfile_path, "FROM alpine").unwrap();
 
-    let config = create_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base").unwrap();
@@ -272,7 +249,7 @@ fn test_find_containerfile_in_root() {
 #[test]
 fn test_find_containerfile_not_found() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("nonexistent");
@@ -296,7 +273,7 @@ fn test_find_containerfile_prefers_subdir() {
     let subdir_containerfile = base_dir.join("Containerfile.base");
     fs::write(&subdir_containerfile, "FROM alpine:subdir").unwrap();
 
-    let config = create_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     let result = discovery.find_containerfile("base").unwrap();
@@ -315,7 +292,7 @@ fn test_find_containerfile_recursive_search() {
     let containerfile_path = nested_dir.join("Containerfile.root");
     fs::write(&containerfile_path, "FROM alpine:recursive").unwrap();
 
-    let config = create_test_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let discovery = ContainerfileDiscovery::new(&config);
 
     // The recursive search should find the deeply nested Containerfile
@@ -388,7 +365,7 @@ fn test_auto_clean_config() {
 #[test]
 fn test_build_rootfs_container_no_stages() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_test_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.rootfs_stages = vec![];
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -406,7 +383,7 @@ fn test_build_rootfs_container_no_stages() {
 #[test]
 fn test_build_builder_container_no_stages() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_test_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.builder_stages = vec![];
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

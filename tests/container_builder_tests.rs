@@ -4,44 +4,18 @@
 
 mod common;
 
-use common::{mocks::*, TestVariation};
+use common::{create_test_config, mocks::*, TestVariation};
 use std::sync::Arc;
 use tempfile::TempDir;
-use trellis::{
-    config::TrellisConfig,
-    trellis::{
-        builder::{BuildType, ContainerBuilder},
-        discovery::ContainerfileDiscovery,
-    },
+use trellis::trellis::{
+    builder::{BuildType, ContainerBuilder},
+    discovery::ContainerfileDiscovery,
 };
-
-fn create_builder_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string(), "final".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
-}
 
 #[test]
 fn test_container_builder_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
 
     let _builder = ContainerBuilder::new(&config, executor);
@@ -51,7 +25,7 @@ fn test_container_builder_creation() {
 #[test]
 fn test_determine_base_image_first_stage_rootfs() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -62,7 +36,7 @@ fn test_determine_base_image_first_stage_rootfs() {
 #[test]
 fn test_determine_base_image_first_stage_builder() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -73,7 +47,7 @@ fn test_determine_base_image_first_stage_builder() {
 #[test]
 fn test_determine_base_image_subsequent_stage() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -84,7 +58,7 @@ fn test_determine_base_image_subsequent_stage() {
 #[test]
 fn test_determine_base_image_custom_rootfs_base() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.rootfs_base = "fedora:39".to_string();
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -98,7 +72,7 @@ fn test_build_single_stage_container_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -137,7 +111,7 @@ fn test_build_single_stage_container_failure_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -177,7 +151,7 @@ fn test_build_multistage_container_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -218,7 +192,7 @@ fn test_build_with_missing_containerfile() {
     let temp_dir = TempDir::new().unwrap();
     // Don't create any containerfiles
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -240,7 +214,7 @@ fn test_build_with_missing_containerfile() {
 #[test]
 fn test_build_with_empty_stages() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -260,7 +234,7 @@ fn test_build_with_command_failure() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::build_failures());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -281,7 +255,7 @@ fn test_build_with_multistage_syntax() {
     // Create nested structure for multistage syntax
     common::setup_nested_containerfiles(&temp_dir, &[("gpu", "base"), ("gpu", "cuda")]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -302,7 +276,7 @@ fn test_build_with_cache_disabled() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.podman_build_cache = false;
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -324,7 +298,7 @@ fn test_build_with_cache_enabled() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.podman_build_cache = true;
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -346,7 +320,7 @@ fn test_build_with_extra_contexts() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.extra_contexts = vec!["context1=/tmp".to_string(), "context2=/opt".to_string()];
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -368,7 +342,7 @@ fn test_build_with_extra_mounts() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.extra_mounts = vec![
         "mount1=/var/cache".to_string().into(),
         "mount2=/var/log".to_string().into(),
@@ -393,7 +367,7 @@ fn test_build_with_pacman_cache() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.pacman_cache = Some(temp_dir.path().join("pacman"));
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -415,7 +389,7 @@ fn test_build_with_aur_cache() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.aur_cache = Some(temp_dir.path().join("aur"));
 
     let executor = Arc::new(MockScenarios::all_success());
@@ -437,7 +411,7 @@ fn test_build_with_both_caches() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.pacman_cache = Some(temp_dir.path().join("pacman"));
     config.aur_cache = Some(temp_dir.path().join("aur"));
 
@@ -481,7 +455,7 @@ fn test_build_stage_tagging_single_stage() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -501,7 +475,7 @@ fn test_build_stage_tagging_multi_stage() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -516,7 +490,7 @@ fn test_build_stage_tagging_multistage_syntax() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_nested_containerfiles(&temp_dir, &[("gpu", "base"), ("gpu", "cuda")]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -537,7 +511,7 @@ fn test_build_error_propagation() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -565,7 +539,7 @@ fn test_containerfile_validation_before_build() {
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
     // Missing "final" containerfile
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
@@ -590,7 +564,7 @@ fn test_ambiguous_requested_stages_fail_before_any_build_execution() {
     common::setup_test_containerfiles(&temp_dir, &["base"]);
     common::setup_nested_containerfiles(&temp_dir, &[("base", "base")]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor.expect_podman_build().times(0);
@@ -642,7 +616,7 @@ fn test_base_image_override_used_for_first_stage() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["tools", "final"]);
 
-    let config = create_builder_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     // Create mock that captures the build arguments to verify BASE_IMAGE
     let mut mock_executor = MockCommandExecutor::new();
@@ -697,7 +671,7 @@ fn test_no_override_uses_rootfs_base() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut config = create_builder_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.rootfs_base = "quay.io/fedora/fedora-bootc:42".to_string();
 
     let mut mock_executor = MockCommandExecutor::new();

@@ -4,41 +4,15 @@
 
 mod common;
 
-use common::{mocks::*, TestVariation};
+use common::{create_test_config, mocks::*, TestVariation};
 use std::sync::Arc;
 use tempfile::TempDir;
-use trellis::{
-    config::TrellisConfig,
-    trellis::runner::{ContainerCapability, ContainerRunner, PodmanRunCommandBuilder},
-};
-
-fn create_runner_config(temp_dir: &TempDir) -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: temp_dir.path().to_path_buf(),
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "test-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
-}
+use trellis::trellis::runner::{ContainerCapability, ContainerRunner, PodmanRunCommandBuilder};
 
 #[test]
 fn test_container_runner_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
 
     let _runner = ContainerRunner::new(&config, executor);
@@ -47,7 +21,7 @@ fn test_container_runner_creation() {
 
 fn test_run_container_success_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -82,7 +56,7 @@ fn test_run_container_success_quiet() {
 #[test]
 fn test_run_container_with_empty_args() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let runner = ContainerRunner::new(&config, executor);
 
@@ -94,7 +68,7 @@ fn test_run_container_with_empty_args() {
 #[test]
 fn test_run_container_with_complex_args() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
     let executor = Arc::new(MockScenarios::all_success());
     let runner = ContainerRunner::new(&config, executor);
 
@@ -110,7 +84,7 @@ fn test_run_container_with_complex_args() {
 #[test]
 fn test_run_container_image_not_found() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -132,7 +106,7 @@ fn test_run_container_image_not_found() {
 #[test]
 fn test_run_container_execution_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     // Image exists check succeeds
@@ -162,7 +136,7 @@ fn test_run_container_execution_failure() {
 
 fn test_run_bootc_upgrade_success_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -199,7 +173,7 @@ fn test_run_bootc_upgrade_success_quiet() {
 
 fn test_run_container_failure_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let executor = if variation.quiet {
@@ -247,7 +221,7 @@ fn test_run_container_failure_quiet() {
 
 fn test_run_bootc_upgrade_failure_impl(variation: TestVariation) {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     variation.apply_to_config(&mut config);
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -294,7 +268,7 @@ fn test_run_bootc_upgrade_failure_quiet() {
 #[test]
 fn test_run_bootc_upgrade_bootc_not_available() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -318,7 +292,7 @@ fn test_run_bootc_upgrade_bootc_not_available() {
 #[test]
 fn test_run_bootc_upgrade_upgrade_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     // Version check succeeds
@@ -379,7 +353,7 @@ fn test_podman_run_command_builder_chaining() {
 #[test]
 fn test_container_validation_success() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -407,7 +381,7 @@ fn test_container_validation_success() {
 #[test]
 fn test_container_validation_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -435,7 +409,7 @@ fn test_container_validation_failure() {
 #[test]
 fn test_bootc_validation_success() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -459,7 +433,7 @@ fn test_bootc_validation_success() {
 #[test]
 fn test_bootc_validation_failure() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -483,7 +457,7 @@ fn test_bootc_validation_failure() {
 #[test]
 fn test_run_container_with_localhost_prefix() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
 
@@ -520,7 +494,7 @@ fn test_run_container_with_localhost_prefix() {
 #[test]
 fn test_run_container_error_message_includes_build_hint() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_runner_config(&temp_dir);
+    let config = create_test_config(temp_dir.path());
 
     let mut mock_executor = MockCommandExecutor::new();
     mock_executor
@@ -581,7 +555,7 @@ fn test_podman_run_command_builder_no_interactive_no_it_flag() {
 #[test]
 fn test_runner_omits_it_flag_when_non_interactive() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.non_interactive = true; // Non-interactive mode
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -612,7 +586,7 @@ fn test_runner_omits_it_flag_when_non_interactive() {
 #[test]
 fn test_runner_includes_it_flag_when_interactive() {
     let temp_dir = TempDir::new().unwrap();
-    let mut config = create_runner_config(&temp_dir);
+    let mut config = create_test_config(temp_dir.path());
     config.non_interactive = false; // Interactive mode (default)
 
     let mut mock_executor = MockCommandExecutor::new();

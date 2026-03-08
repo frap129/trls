@@ -5,7 +5,10 @@
 
 mod common;
 
-use common::mocks::{create_success_output, MockCommandExecutor};
+use common::{
+    create_test_config,
+    mocks::{create_success_output, MockCommandExecutor},
+};
 use std::sync::Arc;
 use tempfile::TempDir;
 use trellis::config::TrellisConfig;
@@ -16,28 +19,16 @@ use trellis::trellis::resume::{
     ResumeError, StaleStage,
 };
 
-/// Helper to create a minimal test config with custom stages_dir
-fn create_test_config(stages_dir: &std::path::Path) -> TrellisConfig {
-    TrellisConfig {
-        stages_dir: stages_dir.to_path_buf(),
-        builder_stages: vec!["builder".to_string()],
-        rootfs_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        rootfs_tag: "test-rootfs".to_string(),
-        rootfs_base: "quay.io/fedora/fedora-bootc:42".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        hooks_dir: None,
-        pacman_cache: None,
-        aur_cache: None,
-        auto_clean: false,
-        podman_build_cache: true,
-        quiet: false,
-        non_interactive: true,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-    }
+/// Helper to create a config suitable for resume tests.
+/// Uses the shared factory and applies resume-specific settings.
+fn create_resume_test_config(stages_dir: &std::path::Path) -> TrellisConfig {
+    let mut config = create_test_config(stages_dir);
+    config.builder_stages = vec!["builder".to_string()];
+    config.rootfs_stages = vec!["base".to_string()];
+    config.rootfs_base = "quay.io/fedora/fedora-bootc:42".to_string();
+    config.non_interactive = true;
+    config.podman_build_cache = true;
+    config
 }
 
 /// Helper to create containerfiles for test stages
@@ -97,7 +88,7 @@ fn setup_mock_for_existing_images(tags: &[&str]) -> Arc<dyn CommandExecutor> {
 fn test_find_checkpoint_all_stages_completed() {
     let temp_dir = TempDir::new().unwrap();
     setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
 
@@ -132,7 +123,7 @@ fn test_find_checkpoint_all_stages_completed() {
 fn test_find_checkpoint_first_two_of_three_completed() {
     let temp_dir = TempDir::new().unwrap();
     setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
 
@@ -163,7 +154,7 @@ fn test_find_checkpoint_first_two_of_three_completed() {
 fn test_find_checkpoint_only_first_completed() {
     let temp_dir = TempDir::new().unwrap();
     setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
 
@@ -194,7 +185,7 @@ fn test_find_checkpoint_only_first_completed() {
 fn test_find_checkpoint_none_completed() {
     let temp_dir = TempDir::new().unwrap();
     setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
 
@@ -221,7 +212,7 @@ fn test_find_checkpoint_none_completed() {
 fn test_find_checkpoint_gap_in_completion() {
     let temp_dir = TempDir::new().unwrap();
     setup_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec![
         "base".into(),
@@ -270,7 +261,7 @@ fn test_find_checkpoint_with_group_stage_format() {
     )
     .unwrap();
 
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     let stages: Vec<String> = vec!["core:base".into(), "core:packages".into(), "desktop".into()];
 
@@ -348,7 +339,7 @@ fn test_checkpoint_stale_containerfile_newer() {
 
     // Setup containerfiles
     setup_containerfiles(&temp_dir, &["base", "tools"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     // Create mock that shows images exist and returns old creation time
     let mut mock = MockCommandExecutor::new();
@@ -406,7 +397,7 @@ fn test_checkpoint_fresh_image_newer() {
 
     // Setup containerfiles
     setup_containerfiles(&temp_dir, &["base", "tools"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     // Create mock that shows images exist and returns future creation time
     let mut mock = MockCommandExecutor::new();
@@ -459,7 +450,7 @@ fn test_checkpoint_stale_earlier_stage() {
 
     // Setup containerfiles
     setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
 
     // Wait a bit then modify an earlier stage's containerfile
     thread::sleep(Duration::from_millis(10));
@@ -623,7 +614,7 @@ fn test_format_force_warning_shows_risks() {
 #[test]
 fn test_find_checkpoint_empty_stages() {
     let temp_dir = TempDir::new().unwrap();
-    let config = create_test_config(temp_dir.path());
+    let config = create_resume_test_config(temp_dir.path());
     let stages: Vec<String> = vec![];
 
     let mock = MockCommandExecutor::new();
