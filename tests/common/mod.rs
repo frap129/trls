@@ -3,7 +3,6 @@ use std::path::Path;
 use tempfile::TempDir;
 use trellis::config::TrellisConfig;
 
-pub mod isolation;
 pub mod mocks;
 
 #[allow(dead_code)]

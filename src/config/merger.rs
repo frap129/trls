@@ -67,19 +67,6 @@ pub fn merge_optional_string(
     cli_value.or(file_value).unwrap_or(default_value)
 }
 
-// Legacy ConfigMerger<String> kept for reference but should not be used
-// for fields that need presence-based detection (rootfs_base, builder_tag, rootfs_tag).
-// Use merge_optional_string() for those fields instead.
-impl ConfigMerger<String> for String {
-    fn merge(cli_value: String, file_value: Option<String>, default_value: String) -> String {
-        if cli_value != default_value {
-            cli_value
-        } else {
-            file_value.unwrap_or(default_value)
-        }
-    }
-}
-
 /// Merger implementation for Option<T> fields.
 ///
 /// For optional fields, CLI values take precedence if Some,
@@ -131,29 +118,6 @@ mod tests {
         // Default used when both CLI and file are empty/None
         let result = Vec::<String>::merge(vec![], None, vec!["default".to_string()]);
         assert_eq!(result, Vec::<String>::new());
-    }
-
-    #[test]
-    fn test_string_merger() {
-        // CLI value takes precedence when different from default
-        let result = String::merge(
-            "cli_value".to_string(),
-            Some("file_value".to_string()),
-            "default".to_string(),
-        );
-        assert_eq!(result, "cli_value");
-
-        // File value used when CLI equals default
-        let result = String::merge(
-            "default".to_string(),
-            Some("file_value".to_string()),
-            "default".to_string(),
-        );
-        assert_eq!(result, "file_value");
-
-        // Default used when CLI equals default and no file value
-        let result = String::merge("default".to_string(), None, "default".to_string());
-        assert_eq!(result, "default");
     }
 
     #[test]
