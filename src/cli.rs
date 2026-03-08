@@ -106,17 +106,17 @@ pub enum Commands {
     },
     /// Generate a bootable disk image from a built container
     Image {
-        /// Container image tag to use for disk image generation
+        /// Build the rootfs container before generating the disk image
         #[arg(long)]
-        build: Option<String>,
+        build: bool,
 
-        /// Output disk image file name
+        /// Container image tag to use (default: rootfs_tag from config)
         #[arg(long)]
         image: Option<String>,
 
-        /// Output directory for the disk image
-        #[arg(long, default_value = ".")]
-        output: String,
+        /// Output path for the generated disk image (default: ./{image-name}-{date}.img)
+        #[arg(long)]
+        output: Option<PathBuf>,
 
         /// Filesystem type for the root partition
         #[arg(long, default_value = "ext4")]

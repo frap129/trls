@@ -7,6 +7,7 @@
 //! - `discovery`: Containerfile discovery logic
 
 use anyhow::{anyhow, Context, Result};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::{
@@ -84,7 +85,7 @@ pub mod runner;
 pub use builder::ContainerBuilder;
 pub use cleaner::ImageCleaner;
 #[allow(unused_imports)] // Re-exported for public API; used by callers outside this crate
-pub use image_generator::resolve_image_tag;
+pub use image_generator::{default_output_path, resolve_image_tag};
 pub use runner::ContainerRunner;
 
 /// Main application struct that coordinates all trellis operations.
@@ -187,9 +188,9 @@ impl TrellisApp {
                 size,
                 root_password,
             } => trellis.generate_bootable_image(
-                build.as_deref(),
+                *build,
                 image.as_deref(),
-                output,
+                output.clone(),
                 filesystem,
                 *size,
                 root_password.as_deref(),
@@ -391,11 +392,11 @@ impl<'a> Trellis<'a> {
     ///
     /// # Arguments
     ///
-    /// * `build` - Optional container image tag to use (uses config default if None)
-    /// * `image` - Optional output filename (auto-generated if None)
-    /// * `output` - Output directory for the disk image
+    /// * `build_first` - If true, build the rootfs container before generating the image
+    /// * `image_tag` - Optional container image tag to use (uses config default if None)
+    /// * `output_path` - Optional full output file path (auto-generated if None)
     /// * `filesystem` - Filesystem type for the root partition
-    /// * `size` - Optional disk size in bytes (auto-detected if None)
+    /// * `size` - Optional disk size in GB (auto-detected if None)
     /// * `root_password` - Optional root password to set
     ///
     /// # Errors
@@ -403,25 +404,36 @@ impl<'a> Trellis<'a> {
     /// Returns an error if image generation fails.
     pub fn generate_bootable_image(
         &self,
-        build: Option<&str>,
-        image: Option<&str>,
-        output: &str,
+        build_first: bool,
+        image_tag: Option<&str>,
+        output_path: Option<PathBuf>,
         filesystem: &str,
         size: Option<u64>,
         root_password: Option<&str>,
     ) -> Result<()> {
         use image_generator::ImageGenerator;
-        use std::path::PathBuf;
+
+        // Security warning for root password
+        if root_password.is_some() {
+            self.warning(
+                "Root password will be stored in the image. Use SSH keys for production systems.",
+            );
+        }
+
+        // Build rootfs first if requested
+        if build_first {
+            self.build_rootfs_container()?;
+        }
 
         // Resolve the image tag to use
-        let image_tag = image_generator::resolve_image_tag(self.config, build);
+        let resolved_tag = image_generator::resolve_image_tag(self.config, image_tag);
 
-        // Resolve the output path
-        let output_filename = image.unwrap_or("bootable.img");
-        let output_path = PathBuf::from(output).join(output_filename);
+        // Resolve the output path (use dynamic default if not provided)
+        let output =
+            output_path.unwrap_or_else(|| image_generator::default_output_path(&resolved_tag));
 
         let image_gen = ImageGenerator::new(self.config, Arc::clone(&self.executor));
-        image_gen.generate_bootable_image(&image_tag, &output_path, filesystem, size, root_password)
+        image_gen.generate_bootable_image(&resolved_tag, &output, filesystem, size, root_password)
     }
 
     /// Checks if the builder container exists using podman images.

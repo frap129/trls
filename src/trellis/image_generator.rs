@@ -74,6 +74,53 @@ pub fn resolve_image_tag(config: &TrellisConfig, cli_image: Option<&str>) -> Str
     }
 }
 
+/// Generates the default output path for a disk image based on the resolved image tag.
+///
+/// The default filename is `./{image-name}-{YYYY-MM-DD}.img` where:
+/// - `image-name` is extracted from the resolved tag (strips registry prefix and tag suffix)
+/// - `YYYY-MM-DD` is the current date
+///
+/// # Arguments
+///
+/// * `resolved_image_tag` - The fully resolved image tag (e.g., `localhost/trellis-rootfs:latest`)
+///
+/// # Examples
+///
+/// ```ignore
+/// // If today is 2026-03-08:
+/// assert_eq!(default_output_path("localhost/trellis-rootfs:latest").to_string_lossy(), "./trellis-rootfs-2026-03-08.img");
+/// assert_eq!(default_output_path("quay.io/org/my-image:v1").to_string_lossy(), "./my-image-2026-03-08.img");
+/// assert_eq!(default_output_path("simple-tag").to_string_lossy(), "./simple-tag-2026-03-08.img");
+/// ```
+pub fn default_output_path(resolved_image_tag: &str) -> PathBuf {
+    // Extract image name: strip everything before the last '/', strip everything from ':' onward
+    let image_name = resolved_image_tag
+        .rsplit('/')
+        .next()
+        .unwrap_or(resolved_image_tag)
+        .split(':')
+        .next()
+        .unwrap_or(resolved_image_tag);
+
+    // Get the current date formatted as YYYY-MM-DD using shell
+    // This avoids adding the 'clock' feature to chrono
+    let date_str = std::process::Command::new("date")
+        .args(["+%Y-%m-%d"])
+        .output()
+        .ok()
+        .and_then(|output| {
+            if output.status.success() {
+                String::from_utf8(output.stdout).ok()
+            } else {
+                None
+            }
+        })
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "undated".to_string());
+
+    PathBuf::from(format!("./{}-{}.img", image_name, date_str))
+}
+
 /// Handles bootable disk image generation operations.
 pub struct ImageGenerator<'a> {
     config: &'a TrellisConfig,
