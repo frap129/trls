@@ -104,23 +104,7 @@ impl TrellisApp {
     pub fn new(cli: Cli) -> Result<Self> {
         let command = cli.command.clone();
         let mut config = TrellisConfig::new(cli)?;
-        match &command {
-            Commands::Build {
-                resume,
-                force_resume,
-            }
-            | Commands::Update {
-                resume,
-                force_resume,
-            } => {
-                config.resume = *resume;
-                config.force_resume = *force_resume;
-            }
-            Commands::Clean { dry_run } => {
-                config.dry_run = *dry_run;
-            }
-            _ => {}
-        }
+        Self::apply_command_flags(&mut config, &command);
         let executor = Arc::new(RealCommandExecutor::new());
 
         Ok(TrellisApp {
@@ -135,7 +119,21 @@ impl TrellisApp {
     pub fn with_executor(cli: Cli, executor: Arc<dyn CommandExecutor>) -> Result<Self> {
         let command = cli.command.clone();
         let mut config = TrellisConfig::new(cli)?;
-        match &command {
+        Self::apply_command_flags(&mut config, &command);
+
+        Ok(TrellisApp {
+            config,
+            command,
+            executor,
+        })
+    }
+
+    /// Applies command-specific flags to the configuration.
+    ///
+    /// This helper centralizes the mapping of command arguments (resume, force_resume,
+    /// dry_run) to their corresponding TrellisConfig fields.
+    fn apply_command_flags(config: &mut TrellisConfig, command: &Commands) {
+        match command {
             Commands::Build {
                 resume,
                 force_resume,
@@ -152,12 +150,6 @@ impl TrellisApp {
             }
             _ => {}
         }
-
-        Ok(TrellisApp {
-            config,
-            command,
-            executor,
-        })
     }
 
     pub fn run(&self) -> Result<()> {
