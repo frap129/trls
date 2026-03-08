@@ -103,7 +103,7 @@ impl<'a> ContainerRunner<'a> {
             .args(args)
             .run_args();
 
-        let success = if self.config.quiet {
+        if self.config.quiet {
             // Use regular execution to capture output when quiet
             let output = self
                 .executor
@@ -114,7 +114,6 @@ impl<'a> ContainerRunner<'a> {
                 let stderr = String::from_utf8_lossy(&output.stderr).to_string();
                 return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
             }
-            output.status.success()
         } else {
             // Use streaming execution to show live output
             let (status, stderr) = self
@@ -125,11 +124,6 @@ impl<'a> ContainerRunner<'a> {
             if !status.success() {
                 return Err(anyhow!("{}", errors::enrich_error("podman run", &stderr)));
             }
-            status.success()
-        };
-
-        if !success {
-            return Err(anyhow!("Run process failed unexpectedly"));
         }
 
         Ok(())
@@ -143,7 +137,7 @@ impl<'a> ContainerRunner<'a> {
         self.validate_bootc_available()?;
 
         let args = vec!["upgrade".to_string()];
-        let success = if self.config.quiet {
+        if self.config.quiet {
             // Use regular execution to capture output when quiet
             let output = self
                 .executor
@@ -157,7 +151,6 @@ impl<'a> ContainerRunner<'a> {
                     errors::enrich_error("bootc upgrade", &stderr)
                 ));
             }
-            output.status.success()
         } else {
             // Use streaming execution to show live output
             let (status, stderr) = self
@@ -171,11 +164,6 @@ impl<'a> ContainerRunner<'a> {
                     errors::enrich_error("bootc upgrade", &stderr)
                 ));
             }
-            status.success()
-        };
-
-        if !success {
-            return Err(anyhow!("Bootc upgrade process failed unexpectedly"));
         }
 
         self.msg("Update completed successfully");

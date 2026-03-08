@@ -159,12 +159,7 @@ impl<'a> ContainerBuilder<'a> {
 
     /// Determines the base image for a given stage in the build process.
     /// This method is primarily for testing the base image selection logic.
-    pub fn determine_base_image(
-        &self,
-        _stage_index: usize,
-        build_type: BuildType,
-        last_stage: &str,
-    ) -> String {
+    pub fn determine_base_image(&self, build_type: BuildType, last_stage: &str) -> String {
         if last_stage.is_empty() {
             match build_type {
                 BuildType::Rootfs => self.config.rootfs_base.clone(),
@@ -226,10 +221,10 @@ impl<'a> ContainerBuilder<'a> {
                 if let Some(override_base) = base_image_override {
                     format!("localhost/{}", override_base)
                 } else {
-                    self.determine_base_image(i, build_type, &last_stage)
+                    self.determine_base_image(build_type, &last_stage)
                 }
             } else {
-                self.determine_base_image(i, build_type, &last_stage)
+                self.determine_base_image(build_type, &last_stage)
             };
 
             let mut builder = PodmanCommandBuilder::new_build_command()
@@ -247,7 +242,7 @@ impl<'a> ContainerBuilder<'a> {
 
             // Execute build using injected executor
             let build_args = builder.build_args();
-            let success = if self.config.quiet {
+            if self.config.quiet {
                 // Use regular execution to capture output when quiet
                 let output = self
                     .executor
@@ -258,7 +253,6 @@ impl<'a> ContainerBuilder<'a> {
                     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
                     return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
                 }
-                output.status.success()
             } else {
                 // Use streaming execution to show live output
                 let (status, stderr) = self
@@ -269,11 +263,6 @@ impl<'a> ContainerBuilder<'a> {
                 if !status.success() {
                     return Err(anyhow!("{}", errors::enrich_error("podman build", &stderr)));
                 }
-                status.success()
-            };
-
-            if !success {
-                return Err(anyhow!("Build process failed unexpectedly"));
             }
 
             last_stage = tag;

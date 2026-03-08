@@ -449,11 +449,11 @@ fn test_rootfs_base_functionality_first_stage() {
     let builder = ContainerBuilder::new(&config, executor);
 
     // Test first stage (empty last_stage) for rootfs build
-    let base_image = builder.determine_base_image(0, BuildType::Rootfs, "");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "");
     assert_eq!(base_image, "ubuntu:22.04");
 
     // Test first stage (empty last_stage) for builder build
-    let base_image = builder.determine_base_image(0, BuildType::Builder, "");
+    let base_image = builder.determine_base_image(BuildType::Builder, "");
     assert_eq!(base_image, "scratch");
 }
 
@@ -485,10 +485,10 @@ fn test_rootfs_base_functionality_subsequent_stages() {
     let builder = ContainerBuilder::new(&config, executor);
 
     // Test subsequent stage (non-empty last_stage) for both build types
-    let base_image = builder.determine_base_image(1, BuildType::Rootfs, "trellis-stage-base");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "trellis-stage-base");
     assert_eq!(base_image, "localhost/trellis-stage-base");
 
-    let base_image = builder.determine_base_image(1, BuildType::Builder, "trellis-builder-base");
+    let base_image = builder.determine_base_image(BuildType::Builder, "trellis-builder-base");
     assert_eq!(base_image, "localhost/trellis-builder-base");
 }
 
@@ -520,7 +520,7 @@ fn test_rootfs_base_with_default_scratch() {
     let builder = ContainerBuilder::new(&config, executor);
 
     // Test first stage with default scratch value
-    let base_image = builder.determine_base_image(0, BuildType::Rootfs, "");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "");
     assert_eq!(base_image, "scratch");
 }
 
@@ -560,7 +560,7 @@ fn test_rootfs_base_with_custom_images() {
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());
         let builder = ContainerBuilder::new(&config, executor);
-        let result = builder.determine_base_image(0, BuildType::Rootfs, "");
+        let result = builder.determine_base_image(BuildType::Rootfs, "");
         assert_eq!(
             result, base_image_value,
             "Failed for base image: {base_image_value}"

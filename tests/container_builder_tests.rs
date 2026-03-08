@@ -55,7 +55,7 @@ fn test_determine_base_image_first_stage_rootfs() {
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
-    let base_image = builder.determine_base_image(0, BuildType::Rootfs, "");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "");
     assert_eq!(base_image, "scratch");
 }
 
@@ -66,7 +66,7 @@ fn test_determine_base_image_first_stage_builder() {
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
-    let base_image = builder.determine_base_image(0, BuildType::Builder, "");
+    let base_image = builder.determine_base_image(BuildType::Builder, "");
     assert_eq!(base_image, "scratch");
 }
 
@@ -77,7 +77,7 @@ fn test_determine_base_image_subsequent_stage() {
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
-    let base_image = builder.determine_base_image(1, BuildType::Rootfs, "trellis-stage-base");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "trellis-stage-base");
     assert_eq!(base_image, "localhost/trellis-stage-base");
 }
 
@@ -90,7 +90,7 @@ fn test_determine_base_image_custom_rootfs_base() {
     let executor = Arc::new(MockScenarios::all_success());
     let builder = ContainerBuilder::new(&config, executor);
 
-    let base_image = builder.determine_base_image(0, BuildType::Rootfs, "");
+    let base_image = builder.determine_base_image(BuildType::Rootfs, "");
     assert_eq!(base_image, "fedora:39");
 }
 
