@@ -524,43 +524,24 @@ impl<'a> ImageCleaner<'a> {
             return;
         }
 
-        // Per-category breakdown
+        // Per-category breakdown - single-pass aggregation
         if !summary.removed.is_empty() {
-            let builder_count = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::BuilderImage)
-                .count();
-            let builder_bytes: u64 = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::BuilderImage)
-                .map(|a| a.size_bytes)
-                .sum();
-
-            let stage_count = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::StageImage)
-                .count();
-            let stage_bytes: u64 = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::StageImage)
-                .map(|a| a.size_bytes)
-                .sum();
-
-            let final_count = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::FinalImage)
-                .count();
-            let final_bytes: u64 = summary
-                .removed
-                .iter()
-                .filter(|a| a.category == ArtifactCategory::FinalImage)
-                .map(|a| a.size_bytes)
-                .sum();
+            // Aggregate all category stats in one pass
+            let (builder_count, builder_bytes, stage_count, stage_bytes, final_count, final_bytes) =
+                summary.removed.iter().fold(
+                    (0usize, 0u64, 0usize, 0u64, 0usize, 0u64),
+                    |(bc, bb, sc, sb, fc, fb), artifact| match artifact.category {
+                        ArtifactCategory::BuilderImage => {
+                            (bc + 1, bb + artifact.size_bytes, sc, sb, fc, fb)
+                        }
+                        ArtifactCategory::StageImage => {
+                            (bc, bb, sc + 1, sb + artifact.size_bytes, fc, fb)
+                        }
+                        ArtifactCategory::FinalImage => {
+                            (bc, bb, sc, sb, fc + 1, fb + artifact.size_bytes)
+                        }
+                    },
+                );
 
             // Show category subtotals
             if builder_count > 0 {
