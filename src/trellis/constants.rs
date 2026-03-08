@@ -86,4 +86,14 @@ pub mod resume {
 
     /// Warning shown when forcing resume despite unsafe state
     pub const UNSAFE_OVERRIDE: &str = "Forcing resume despite unsafe state";
+
+    /// Hint shown when --resume-from might help
+    pub const RESUME_FROM_HINT: &str =
+        "Alternatively, use --resume-from=<stage> to resume from a specific stage";
+
+    /// Error displayed when --resume-from target stage is not found
+    pub const RESUME_FROM_STAGE_NOT_FOUND: &str = "Stage '{}' not found in the build stages list";
+
+    /// Error displayed when --resume-from target stage has no built image
+    pub const RESUME_FROM_NO_IMAGE: &str = "Stage '{}' has no built image to resume from";
 }

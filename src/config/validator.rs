@@ -163,6 +163,7 @@ mod tests {
             dry_run: false,
             resume: false,
             force_resume: false,
+            resume_from: None,
         };
         (config, temp_dir)
     }

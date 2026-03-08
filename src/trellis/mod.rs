@@ -132,19 +132,26 @@ impl TrellisApp {
     /// Applies command-specific flags to the configuration.
     ///
     /// This helper centralizes the mapping of command arguments (resume, force_resume,
-    /// dry_run) to their corresponding TrellisConfig fields.
+    /// resume_from, dry_run) to their corresponding TrellisConfig fields.
     fn apply_command_flags(config: &mut TrellisConfig, command: &Commands) {
         match command {
             Commands::Build {
                 resume,
                 force_resume,
+                resume_from,
             }
             | Commands::Update {
                 resume,
                 force_resume,
+                resume_from,
             } => {
                 config.resume = *resume;
                 config.force_resume = *force_resume;
+                config.resume_from = resume_from.clone();
+                // Setting resume_from implies resume mode
+                if config.resume_from.is_some() {
+                    config.resume = true;
+                }
             }
             Commands::Clean { dry_run } => {
                 config.dry_run = *dry_run;

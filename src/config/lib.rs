@@ -82,6 +82,8 @@ pub struct TrellisConfig {
     pub dry_run: bool,
     pub resume: bool,
     pub force_resume: bool,
+    /// Target stage name for --resume-from (overrides auto-detection)
+    pub resume_from: Option<String>,
 }
 
 impl TrellisConfig {
@@ -214,6 +216,7 @@ impl TrellisConfig {
             dry_run: false,
             resume: false,
             force_resume: false,
+            resume_from: None,
         }
     }
 
