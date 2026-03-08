@@ -369,7 +369,7 @@ impl MockScenarios {
         // Accept any podman inspect command (multiple times)
         mock.expect_podman_inspect()
             .times(..)
-            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
+            .returning(|_| Ok(create_success_output("[{\"VirtualSize\": 2147483648}]")));
 
         mock
     }
@@ -441,7 +441,7 @@ impl MockScenarios {
         // Accept any podman inspect command (multiple times)
         mock.expect_podman_inspect()
             .times(..)
-            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
+            .returning(|_| Ok(create_success_output("[{\"VirtualSize\": 2147483648}]")));
 
         mock
     }
@@ -522,7 +522,7 @@ impl MockScenarios {
         // Accept any podman inspect command (multiple times)
         mock.expect_podman_inspect()
             .times(..)
-            .returning(|_| Ok(create_success_output("[{\"Size\": 2147483648}]")));
+            .returning(|_| Ok(create_success_output("[{\"VirtualSize\": 2147483648}]")));
 
         mock
     }

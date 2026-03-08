@@ -20,10 +20,13 @@ use super::{common::TrellisMessaging, executor::CommandExecutor};
 use crate::config::{Config, TrellisConfig};
 
 /// Deserialization structure for podman inspect output.
-/// Podman returns an array of image info, we extract the Size field.
+/// Podman returns an array of image info, we extract the VirtualSize field.
+/// VirtualSize represents the actual uncompressed content size, which is what
+/// we need for disk space calculation. Size only gives compressed/deduplicated
+/// layer size which underestimates actual disk requirements.
 #[derive(Deserialize)]
 struct PodmanImageInspect {
-    #[serde(rename = "Size")]
+    #[serde(rename = "VirtualSize")]
     size: u64,
 }
 
@@ -1187,7 +1190,7 @@ mod tests {
     // ============================================================================
 
     /// Helper to validate output path format: ./{name}-{YYYY-MM-DD}.img
-    fn validate_output_path_format(path: &PathBuf, expected_image_name: &str) {
+    fn validate_output_path_format(path: &Path, expected_image_name: &str) {
         let path_str = path.to_string_lossy();
 
         // Must start with ./

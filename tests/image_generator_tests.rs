@@ -38,7 +38,7 @@ fn get_image_size_bytes_parses_valid_size() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     executor
         .expect_podman_inspect()
-        .returning(|_| Ok(create_success_output(r#"[{"Size": 1073741824}]"#)));
+        .returning(|_| Ok(create_success_output(r#"[{"VirtualSize": 1073741824}]"#)));
 
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let size = generator.get_image_size_bytes("test-image:latest")?;
@@ -54,7 +54,7 @@ fn calculate_disk_size_small_image() -> Result<()> {
     // 500MB image
     executor
         .expect_podman_inspect()
-        .returning(|_| Ok(create_success_output(r#"[{"Size": 536870912}]"#)));
+        .returning(|_| Ok(create_success_output(r#"[{"VirtualSize": 536870912}]"#)));
 
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
@@ -71,7 +71,7 @@ fn calculate_disk_size_larger_image() -> Result<()> {
     // 3GB image
     executor
         .expect_podman_inspect()
-        .returning(|_| Ok(create_success_output(r#"[{"Size": 3221225472}]"#)));
+        .returning(|_| Ok(create_success_output(r#"[{"VirtualSize": 3221225472}]"#)));
 
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
@@ -90,7 +90,7 @@ fn calculate_disk_size_rounds_up() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     // 2.5GB image
     let two_point_five_gb = (2.5 * 1_073_741_824.0) as u64;
-    let json_output = format!(r#"[{{"Size": {}}}]"#, two_point_five_gb);
+    let json_output = format!(r#"[{{"VirtualSize": {}}}]"#, two_point_five_gb);
     executor
         .expect_podman_inspect()
         .returning(move |_| Ok(create_success_output(&json_output)));
@@ -109,7 +109,7 @@ fn calculate_disk_size_adds_1gb_buffer() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     // 5GB image exactly
     let five_gb = 5_u64 * 1_073_741_824;
-    let json_output = format!(r#"[{{"Size": {}}}]"#, five_gb);
+    let json_output = format!(r#"[{{"VirtualSize": {}}}]"#, five_gb);
     executor
         .expect_podman_inspect()
         .returning(move |_| Ok(create_success_output(&json_output)));
@@ -128,7 +128,7 @@ fn calculate_disk_size_enforces_minimum() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     // Very small image - 100MB
     let one_hundred_mb = 100_000_000;
-    let json_output = format!(r#"[{{"Size": {}}}]"#, one_hundred_mb);
+    let json_output = format!(r#"[{{"VirtualSize": {}}}]"#, one_hundred_mb);
     executor
         .expect_podman_inspect()
         .returning(move |_| Ok(create_success_output(&json_output)));
@@ -147,7 +147,7 @@ fn calculate_disk_size_very_large_image() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     // 50GB image
     let fifty_gb = 50_u64 * 1_073_741_824;
-    let json_output = format!(r#"[{{"Size": {}}}]"#, fifty_gb);
+    let json_output = format!(r#"[{{"VirtualSize": {}}}]"#, fifty_gb);
     executor
         .expect_podman_inspect()
         .returning(move |_| Ok(create_success_output(&json_output)));
@@ -169,7 +169,7 @@ fn calculate_disk_size_fractional_bytes() -> Result<()> {
     let mut executor = MockCommandExecutor::new();
     // 1.7GB image
     let one_point_seven_gb = (1.7 * 1_073_741_824.0) as u64;
-    let json_output = format!(r#"[{{"Size": {}}}]"#, one_point_seven_gb);
+    let json_output = format!(r#"[{{"VirtualSize": {}}}]"#, one_point_seven_gb);
     executor
         .expect_podman_inspect()
         .returning(move |_| Ok(create_success_output(&json_output)));
@@ -204,9 +204,11 @@ fn calculate_disk_size_error_on_invalid_image_size() -> Result<()> {
 fn calculate_disk_size_error_on_invalid_size_format() -> Result<()> {
     let config = create_test_config();
     let mut executor = MockCommandExecutor::new();
-    executor
-        .expect_podman_inspect()
-        .returning(|_| Ok(create_success_output(r#"[{"Size": "not-a-number"}]"#)));
+    executor.expect_podman_inspect().returning(|_| {
+        Ok(create_success_output(
+            r#"[{"VirtualSize": "not-a-number"}]"#,
+        ))
+    });
 
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let result = generator.calculate_disk_size("test-image:latest");
@@ -233,7 +235,7 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
     executor
         .expect_podman_inspect()
         .times(..)
-        .returning(|_| Ok(create_success_output(r#"[{"Size": 2684354560}]"#)));
+        .returning(|_| Ok(create_success_output(r#"[{"VirtualSize": 2684354560}]"#)));
 
     // Mock podman_images to validate image exists
     executor
@@ -300,7 +302,7 @@ fn generate_bootable_image_automatic_sizing_uses_correct_size() -> Result<()> {
     // 2.5GB image: 2684354560 bytes
     executor
         .expect_podman_inspect()
-        .returning(|_| Ok(create_success_output(r#"[{"Size": 2684354560}]"#)));
+        .returning(|_| Ok(create_success_output(r#"[{"VirtualSize": 2684354560}]"#)));
 
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
