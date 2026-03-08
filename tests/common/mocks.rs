@@ -39,19 +39,6 @@ impl MockImageInfo {
         self.size_bytes = size_bytes;
         self
     }
-
-    /// Add the io.trellis.managed=true label (used for testing labeled images).
-    #[allow(dead_code)] // Available for future tests
-    pub fn with_label(self) -> MockImageInfoLabeled {
-        MockImageInfoLabeled { inner: self }
-    }
-}
-
-/// A MockImageInfo that is marked as having the Trellis label.
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // Available for future tests
-pub struct MockImageInfoLabeled {
-    pub inner: MockImageInfo,
 }
 
 /// Format images output in pipe-delimited format for the new cleaner API.
@@ -60,21 +47,6 @@ pub fn format_images_output_with_size(images: &[MockImageInfo]) -> String {
     images
         .iter()
         .map(|img| format!("{}:{}|{}", img.repository, img.tag, img.size_bytes))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Format labeled images output (subset that would be returned by --filter label=).
-#[allow(dead_code)] // Available for future tests
-pub fn format_labeled_images_output(images: &[MockImageInfoLabeled]) -> String {
-    images
-        .iter()
-        .map(|img| {
-            format!(
-                "{}:{}|{}",
-                img.inner.repository, img.inner.tag, img.inner.size_bytes
-            )
-        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -173,21 +145,6 @@ impl MockCommandExecutorBuilder {
                 Ok(create_success_output("Upgrade completed successfully"))
             } else {
                 Ok(create_success_output("bootc command executed"))
-            }
-        });
-        self
-    }
-
-    /// Configure generic execute command support for image validation, etc.
-    #[allow(dead_code)]
-    pub fn with_execute_support(mut self) -> Self {
-        self.mock.expect_execute().returning(|command, args| {
-            if command == "podman" && args.len() >= 2 && args[0] == "image" && args[1] == "exists" {
-                // Image exists check - return success
-                Ok(create_success_output(""))
-            } else {
-                // Generic success for other execute calls
-                Ok(create_success_output("Command executed successfully"))
             }
         });
         self
@@ -564,40 +521,10 @@ pub fn create_default_user_interaction() -> std::sync::Arc<MockUserInteraction> 
 }
 
 impl MockUserInteractionScenarios {
-    /// User interaction that always says "yes" to prompts.
-    #[allow(dead_code)]
-    pub fn always_yes() -> MockUserInteraction {
-        let mut mock = MockUserInteraction::new();
-        mock.expect_prompt_yes_no()
-            .times(..)
-            .returning(|_| Ok(true));
-        mock
-    }
-
-    /// User interaction that always says "no" to prompts.
-    #[allow(dead_code)]
-    pub fn always_no() -> MockUserInteraction {
-        let mut mock = MockUserInteraction::new();
-        mock.expect_prompt_yes_no()
-            .times(..)
-            .returning(|_| Ok(false));
-        mock
-    }
-
     /// User interaction that is never called (for tests where builder exists).
     pub fn never_called() -> MockUserInteraction {
         let mut mock = MockUserInteraction::new();
         mock.expect_prompt_yes_no().times(0);
-        mock
-    }
-
-    /// User interaction that fails with an error.
-    #[allow(dead_code)]
-    pub fn error() -> MockUserInteraction {
-        let mut mock = MockUserInteraction::new();
-        mock.expect_prompt_yes_no()
-            .times(..)
-            .returning(|_| Err(anyhow::anyhow!("Failed to read user input")));
         mock
     }
 }
