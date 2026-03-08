@@ -87,63 +87,103 @@ pub struct TrellisConfig {
 impl TrellisConfig {
     /// Creates a new TrellisConfig by merging CLI arguments with configuration file values.
     ///
+    /// This is the main entry point for configuration loading. It orchestrates a pipeline of:
+    /// 1. Config path resolution (CLI override or default)
+    /// 2. File loading and parsing (TOML format)
+    /// 3. Config merging (CLI > File > Default precedence)
+    /// 4. Validation (paths, cross-dependencies)
+    ///
     /// CLI arguments take precedence over configuration file values, which take precedence
-    /// over default values. The configuration file path can be overridden with the
-    /// `--config-path` CLI argument.
+    /// over default values.
     ///
     /// # Errors
     ///
-    /// Returns an error if the configuration file exists but cannot be read or parsed.
+    /// Returns an error if the configuration file exists but cannot be read or parsed,
+    /// or if validation fails.
     pub fn new(cli: Cli) -> Result<Self> {
-        let config_file = cli
-            .config_path
-            .unwrap_or_else(|| PathBuf::from(paths::DEFAULT_CONFIG_PATH));
+        // Step 1: Resolve which config file to load
+        let config_path = Self::resolve_config_path(cli.config_path.as_ref());
 
-        let file_config = if config_file.exists() {
-            let content = fs::read_to_string(&config_file)
-                .with_context(|| format!("Failed to read config file: {config_file:?}"))?;
+        // Step 2: Load and parse the config file
+        let file_config = Self::load_from_file(&config_path)?;
+
+        // Step 3: Merge CLI, file, and default values
+        let config = Self::merge_configs(&cli, &file_config);
+
+        // Step 4: Validate the complete configuration
+        ConfigValidator::validate_complete(&config)?;
+
+        Ok(config)
+    }
+
+    /// Resolves the configuration file path.
+    ///
+    /// Uses the CLI-provided path if given, otherwise falls back to the default path.
+    fn resolve_config_path(cli_path: Option<&PathBuf>) -> PathBuf {
+        cli_path
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from(paths::DEFAULT_CONFIG_PATH))
+    }
+
+    /// Loads and parses the configuration file.
+    ///
+    /// If the file exists, reads and parses it as TOML. If the file doesn't exist,
+    /// returns the default configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the file exists but cannot be read or parsed.
+    fn load_from_file(config_path: &PathBuf) -> Result<Config> {
+        if config_path.exists() {
+            let content = fs::read_to_string(config_path)
+                .with_context(|| format!("Failed to read config file: {config_path:?}"))?;
             toml::from_str::<Config>(&content)
-                .with_context(|| format!("Failed to parse config file: {config_file:?}"))?
+                .with_context(|| format!("Failed to parse config file: {config_path:?}"))
         } else {
-            Config::default()
-        };
+            Ok(Config::default())
+        }
+    }
 
+    /// Merges CLI arguments, file configuration, and defaults into a `TrellisConfig`.
+    ///
+    /// Precedence order: CLI > File > Default
+    fn merge_configs(cli: &Cli, file_config: &Config) -> Self {
         let build_config = file_config.build.as_ref();
         let env_config = file_config.environment.as_ref();
 
-        let config = TrellisConfig {
+        TrellisConfig {
             builder_stages: Vec::merge(
-                cli.builder_stages,
+                cli.builder_stages.clone(),
                 Self::get_build_field(build_config, |b| &b.builder_stages),
                 Vec::new(),
             ),
             rootfs_stages: Vec::merge(
-                cli.rootfs_stages,
+                cli.rootfs_stages.clone(),
                 Self::get_build_field(build_config, |b| &b.rootfs_stages),
                 Vec::new(),
             ),
             rootfs_base: merge_optional_string(
-                cli.rootfs_base,
+                cli.rootfs_base.clone(),
                 Self::get_build_field(build_config, |b| &b.rootfs_base),
                 "scratch".to_string(),
             ),
             extra_contexts: Vec::merge(
-                cli.extra_contexts,
+                cli.extra_contexts.clone(),
                 Self::get_build_field(build_config, |b| &b.extra_contexts),
                 Vec::new(),
             ),
             extra_mounts: Vec::merge(
-                cli.extra_mounts,
+                cli.extra_mounts.clone(),
                 Self::get_build_field(build_config, |b| &b.extra_mounts),
                 Vec::new(),
             ),
             builder_tag: merge_optional_string(
-                cli.builder_tag,
+                cli.builder_tag.clone(),
                 Self::get_build_field(build_config, |b| &b.builder_tag),
                 containers::DEFAULT_BUILDER_TAG.to_string(),
             ),
             rootfs_tag: merge_optional_string(
-                cli.rootfs_tag,
+                cli.rootfs_tag.clone(),
                 Self::get_build_field(build_config, |b| &b.rootfs_tag),
                 containers::DEFAULT_ROOTFS_TAG.to_string(),
             ),
@@ -154,17 +194,18 @@ impl TrellisConfig {
             ),
             auto_clean: cli.auto_clean || build_config.and_then(|b| b.auto_clean).unwrap_or(false),
             pacman_cache: Option::merge(
-                cli.pacman_cache,
+                cli.pacman_cache.clone(),
                 Some(Self::get_env_field(env_config, |e| &e.pacman_cache)),
                 None,
             ),
             aur_cache: Option::merge(
-                cli.aur_cache,
+                cli.aur_cache.clone(),
                 Some(Self::get_env_field(env_config, |e| &e.aur_cache)),
                 None,
             ),
             stages_dir: cli
                 .stages_dir
+                .clone()
                 .or_else(|| env_config.and_then(|e| e.stages_dir.clone()))
                 .unwrap_or_else(|| PathBuf::from(paths::DEFAULT_STAGES_DIR)),
             hooks_dir: Self::resolve_hooks_dir(env_config),
@@ -173,12 +214,7 @@ impl TrellisConfig {
             dry_run: false,
             resume: false,
             force_resume: false,
-        };
-
-        // Validate the complete configuration
-        ConfigValidator::validate_complete(&config)?;
-
-        Ok(config)
+        }
     }
 
     /// Resolves the hooks directory with proper existence checking.
