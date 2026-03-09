@@ -1351,4 +1351,117 @@ mod tests {
         let path = default_output_path("registry.example.com/org/team/project/image:v2.0.0");
         validate_output_path_format(&path, "image");
     }
+
+    // ============================================================================
+    // Device permission save/restore tests
+    // ============================================================================
+
+    #[test]
+    fn test_save_device_permissions_captures_mode() {
+        use tempfile::NamedTempFile;
+
+        // Create a temp file and set specific permissions
+        let temp_file = NamedTempFile::new().expect("Failed to create temp file");
+        std::fs::set_permissions(temp_file.path(), Permissions::from_mode(0o644))
+            .expect("Failed to set permissions");
+
+        // Save permissions
+        let path_str = temp_file.path().to_str().expect("Invalid path");
+        let saved = save_device_permissions(&[path_str]);
+
+        // Verify we got one entry with the correct mode (mask with 0o7777 to ignore file type bits)
+        assert_eq!(saved.len(), 1, "Should have captured exactly one path");
+        assert_eq!(saved[0].0, temp_file.path());
+        assert_eq!(
+            saved[0].1 & 0o7777,
+            0o644,
+            "Mode should be 0o644 (masking file type bits)"
+        );
+    }
+
+    #[test]
+    fn test_restore_device_permissions_restores_mode() {
+        use tempfile::NamedTempFile;
+
+        // Create a temp file and set to 0o644
+        let temp_file = NamedTempFile::new().expect("Failed to create temp file");
+        std::fs::set_permissions(temp_file.path(), Permissions::from_mode(0o644))
+            .expect("Failed to set initial permissions");
+
+        // Save permissions
+        let path_str = temp_file.path().to_str().expect("Invalid path");
+        let saved = save_device_permissions(&[path_str]);
+
+        // Change permissions to 0o600
+        std::fs::set_permissions(temp_file.path(), Permissions::from_mode(0o600))
+            .expect("Failed to change permissions");
+
+        // Verify permissions changed
+        let current_mode = std::fs::metadata(temp_file.path())
+            .expect("Failed to read metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            current_mode & 0o7777,
+            0o600,
+            "Permissions should have changed to 0o600"
+        );
+
+        // Restore permissions
+        let errors = restore_device_permissions(&saved);
+
+        // Verify no errors and permissions restored
+        assert!(errors.is_empty(), "Should have no restore errors");
+        let restored_mode = std::fs::metadata(temp_file.path())
+            .expect("Failed to read metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            restored_mode & 0o7777,
+            0o644,
+            "Permissions should be restored to 0o644"
+        );
+    }
+
+    #[test]
+    fn test_save_device_permissions_skips_missing_files() {
+        // Use a path that definitely doesn't exist
+        let nonexistent_path = "/tmp/trellis-test-nonexistent-device-file-12345";
+        assert!(
+            !std::path::Path::new(nonexistent_path).exists(),
+            "Test path should not exist"
+        );
+
+        // Save permissions for nonexistent path
+        let saved = save_device_permissions(&[nonexistent_path]);
+
+        // Should return empty vec (missing paths are skipped)
+        assert!(
+            saved.is_empty(),
+            "Should skip nonexistent paths and return empty vec"
+        );
+    }
+
+    #[test]
+    fn test_restore_device_permissions_reports_errors_for_missing_files() {
+        // Create a saved entry for a nonexistent path
+        let nonexistent_path = PathBuf::from("/tmp/trellis-test-nonexistent-device-file-67890");
+        assert!(!nonexistent_path.exists(), "Test path should not exist");
+
+        let saved = vec![(nonexistent_path.clone(), 0o644)];
+
+        // Try to restore
+        let errors = restore_device_permissions(&saved);
+
+        // Should have one error
+        assert_eq!(
+            errors.len(),
+            1,
+            "Should have exactly one error for nonexistent path"
+        );
+        assert_eq!(
+            errors[0].0, nonexistent_path,
+            "Error should be for the nonexistent path"
+        );
+    }
 }
