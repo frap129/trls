@@ -62,6 +62,7 @@ mock! {
         fn podman_build_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn podman_run(&self, args: &[String]) -> Result<Output>;
         fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
+        fn podman_run_passthrough(&self, args: &[String]) -> Result<(ExitStatus, String)>;
         fn podman_images(&self, args: &[String]) -> Result<Output>;
         fn podman_inspect(&self, args: &[String]) -> Result<Output>;
         fn podman_rmi(&self, args: &[String]) -> Result<Output>;
@@ -320,6 +321,11 @@ impl MockScenarios {
             .times(..)
             .returning(|_| Ok((create_success_status(), String::new())));
 
+        // Accept any podman run passthrough command (multiple times)
+        mock.expect_podman_run_passthrough()
+            .times(..)
+            .returning(|_| Ok((create_success_status(), String::new())));
+
         // Accept any podman images command (multiple times)
         // Return appropriate format based on the arguments
         mock.expect_podman_images()
@@ -394,6 +400,10 @@ impl MockScenarios {
             .returning(|_| Ok(create_success_output("Container executed successfully")));
 
         mock.expect_podman_run_streaming()
+            .times(..)
+            .returning(|_| Ok((create_success_status(), String::new())));
+
+        mock.expect_podman_run_passthrough()
             .times(..)
             .returning(|_| Ok((create_success_status(), String::new())));
 
@@ -472,6 +482,10 @@ impl MockScenarios {
             .returning(|_| Ok(create_success_output("Container executed successfully")));
 
         mock.expect_podman_run_streaming()
+            .times(..)
+            .returning(|_| Ok((create_success_status(), String::new())));
+
+        mock.expect_podman_run_passthrough()
             .times(..)
             .returning(|_| Ok((create_success_status(), String::new())));
 
