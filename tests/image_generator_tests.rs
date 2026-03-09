@@ -59,8 +59,8 @@ fn calculate_disk_size_small_image() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 500MB + 1GB = 1.5GB, rounds up to 2GB minimum
-    assert_eq!(disk_size, 2, "Should return minimum 2GB for small images");
+    // 500MB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~3GB, minimum 4GB
+    assert_eq!(disk_size, 4, "Should return minimum 4GB for small images");
     Ok(())
 }
 
@@ -76,10 +76,10 @@ fn calculate_disk_size_larger_image() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 3GB + 1GB = 4GB exactly
+    // 3GB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~5.5GB -> 6GB
     assert_eq!(
-        disk_size, 4,
-        "Should correctly calculate disk size with buffer"
+        disk_size, 6,
+        "Should correctly calculate disk size with partition overhead"
     );
     Ok(())
 }
@@ -98,13 +98,13 @@ fn calculate_disk_size_rounds_up() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 2.5GB + 1GB = 3.5GB, rounds up to 4GB
-    assert_eq!(disk_size, 4, "Should round up to nearest GB");
+    // 2.5GB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~5GB
+    assert_eq!(disk_size, 5, "Should round up to nearest GB");
     Ok(())
 }
 
 #[test]
-fn calculate_disk_size_adds_1gb_buffer() -> Result<()> {
+fn calculate_disk_size_adds_partition_overhead_and_buffer() -> Result<()> {
     let config = create_test_config();
     let mut executor = MockCommandExecutor::new();
     // 5GB image exactly
@@ -117,8 +117,11 @@ fn calculate_disk_size_adds_1gb_buffer() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 5GB + 1GB = 6GB exactly
-    assert_eq!(disk_size, 6, "Should add exactly 1GB buffer to image size");
+    // 5GB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~7.5GB -> 8GB
+    assert_eq!(
+        disk_size, 8,
+        "Should add partition overhead and buffer to image size"
+    );
     Ok(())
 }
 
@@ -136,8 +139,8 @@ fn calculate_disk_size_enforces_minimum() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 100MB + 1GB = 1.1GB, but should be enforced to minimum 2GB
-    assert_eq!(disk_size, 2, "Should enforce minimum 2GB disk size");
+    // 100MB + ~1.5GB overhead + 1GB buffer = ~2.6GB, but should be enforced to minimum 4GB
+    assert_eq!(disk_size, 4, "Should enforce minimum 4GB disk size");
     Ok(())
 }
 
@@ -155,9 +158,9 @@ fn calculate_disk_size_very_large_image() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 50GB + 1GB = 51GB
+    // 50GB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~52.5GB -> 53GB
     assert_eq!(
-        disk_size, 51,
+        disk_size, 53,
         "Should correctly calculate for very large images"
     );
     Ok(())
@@ -177,8 +180,8 @@ fn calculate_disk_size_fractional_bytes() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 1.7GB + 1GB = 2.7GB, rounds up to 3GB
-    assert_eq!(disk_size, 3, "Should handle fractional GB values correctly");
+    // 1.7GB + 512MiB ESP + 1GiB boot + 1GiB buffer = ~4.2GB -> 5GB
+    assert_eq!(disk_size, 5, "Should handle fractional GB values correctly");
     Ok(())
 }
 
@@ -225,7 +228,7 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
     // Integration test: Verify end-to-end automatic sizing flow
     // 1. generate_bootable_image is called with size_gb: None
     // 2. The method internally calls calculate_disk_size()
-    // 3. The calculated size (4GB for 2.5GB image) is used for creating the disk image
+    // 3. The calculated size (5GB for 2.5GB image) is used for creating the disk image
 
     let config = create_test_config();
     let mut executor = MockCommandExecutor::new();
@@ -249,8 +252,8 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
         .times(..)
         .returning(|command, _args| {
             if command == "fallocate" {
-                // Should be called with size "4G" (4GB)
-                // 2.5GB + 1GB = 3.5GB -> rounds up to 4GB
+                // Should be called with size "5G" (5GB)
+                // 2.5GB + ~1.5GB partition overhead + 1GB buffer = 5GB
                 Ok(create_success_output(""))
             } else {
                 // For other commands (losetup, mount, umount, sync), return success
@@ -282,8 +285,8 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
     // We expect this to fail at some point (bootc install or losetup) since we're
     // in a test environment, but the important part is that it got far enough to:
     // 1. Call podman_inspect to get image size
-    // 2. Calculate the disk size correctly (2.5GB + 1GB = 3.5GB -> 4GB)
-    // 3. Attempt to create the image file with the correct size (4GB)
+    // 2. Calculate the disk size correctly (2.5GB + ~1.5GB overhead + 1GB buffer = 5GB)
+    // 3. Attempt to create the image file with the correct size (5GB)
     //
     // The test passes if no panic occurs and the sizing logic was exercised correctly.
     // We intentionally ignore the result since either Ok or Err is acceptable.
@@ -295,7 +298,7 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
 #[test]
 fn generate_bootable_image_automatic_sizing_uses_correct_size() -> Result<()> {
     // Direct unit test verifying the sizing calculation
-    // Verify: 2.5GB + 1GB buffer = 3.5GB -> rounds up to 4GB
+    // Verify: 2.5GB + ~1.5GB partition overhead + 1GB buffer = 5GB
     let config = create_test_config();
     let mut executor = MockCommandExecutor::new();
 
@@ -307,10 +310,10 @@ fn generate_bootable_image_automatic_sizing_uses_correct_size() -> Result<()> {
     let generator = ImageGenerator::new(&config, Arc::new(executor));
     let disk_size = generator.calculate_disk_size("test-image:latest")?;
 
-    // 2.5GB + 1GB = 3.5GB, rounds up to 4GB
+    // 2.5GB + 512MiB ESP + 1GiB boot + 1GiB buffer = 5GB
     assert_eq!(
-        disk_size, 4,
-        "Should calculate 4GB for 2.5GB image with 1GB buffer"
+        disk_size, 5,
+        "Should calculate 5GB for 2.5GB image with ~1.5GB partition overhead + 1GB buffer"
     );
     Ok(())
 }
