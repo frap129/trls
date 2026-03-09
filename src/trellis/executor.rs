@@ -6,6 +6,8 @@
 use anyhow::Result;
 use std::process::{ExitStatus, Output, Stdio};
 
+use super::common::{TrellisMessager, TrellisMessaging};
+
 /// Trait for executing external commands.
 ///
 /// This trait abstracts all external command execution, allowing for
@@ -26,8 +28,15 @@ pub trait CommandExecutor: Send + Sync {
     /// Execute a podman run command with streaming output.
     ///
     /// Returns the exit status and captured stderr. Stdout streams to the terminal
-    /// in real-time, while stderr is captured for error enrichment.
+    /// in real-time, while stderr is captured for error enrichment. Stdin is inherited
+    /// to support interactive commands.
     fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)>;
+
+    /// Execute a podman run command with fully inherited stdio.
+    ///
+    /// Returns the exit status and empty stderr string. Use this for commands
+    /// requiring FD chain preservation (e.g., bootc install to-disk).
+    fn podman_run_passthrough(&self, args: &[String]) -> Result<(ExitStatus, String)>;
 
     /// Execute a podman images command.
     fn podman_images(&self, args: &[String]) -> Result<Output>;
@@ -86,7 +95,7 @@ impl CommandExecutor for RealCommandExecutor {
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
         // Print stderr to terminal so user still sees it
         if !stderr.is_empty() {
-            eprint!("{}", stderr);
+            TrellisMessager::new().raw_stderr(&stderr);
         }
         Ok((output.status, stderr))
     }
@@ -100,6 +109,26 @@ impl CommandExecutor for RealCommandExecutor {
     }
 
     fn podman_run_streaming(&self, args: &[String]) -> Result<(ExitStatus, String)> {
+        // Pipe stderr for enrichment while inheriting stdin (for interactive commands)
+        // and stdout (streams to terminal). Stderr is captured, then replayed via
+        // raw_stderr() so user still sees it while it's retained for error enrichment.
+        let child = std::process::Command::new("podman")
+            .arg("run")
+            .args(args)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        // Print stderr to terminal so user still sees it
+        if !stderr.is_empty() {
+            TrellisMessager::new().raw_stderr(&stderr);
+        }
+        Ok((output.status, stderr))
+    }
+
+    fn podman_run_passthrough(&self, args: &[String]) -> Result<(ExitStatus, String)> {
         // Use .status() which inherits all stdio (stdin, stdout, stderr) from parent.
         // This preserves the FD chain through podman→bootc→mkfs so nested processes
         // receive correct partition sizes. Piped stderr corrupts this chain.
@@ -153,7 +182,7 @@ impl CommandExecutor for RealCommandExecutor {
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
         // Print stderr to terminal so user still sees it
         if !stderr.is_empty() {
-            eprint!("{}", stderr);
+            TrellisMessager::new().raw_stderr(&stderr);
         }
         Ok((output.status, stderr))
     }

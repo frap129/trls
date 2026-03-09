@@ -42,6 +42,14 @@
 ///
 /// An enriched error message string with context, suggestion, and raw output.
 pub fn enrich_error(command: &str, stderr: &str) -> String {
+    // Handle empty or whitespace-only stderr gracefully.
+    // This fires for passthrough commands where stderr was inherited
+    // and the user already saw it in the terminal.
+    if stderr.trim().is_empty() {
+        return format!(
+            "[trls error] {command} failed. Error output was displayed directly in the terminal above."
+        );
+    }
     let (what_failed, suggestion) = match_error_pattern(command, stderr);
     format!("[trls error] {what_failed}. {suggestion}.\nRaw output below:\n{stderr}")
 }

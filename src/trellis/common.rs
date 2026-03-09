@@ -38,6 +38,17 @@ pub trait TrellisMessaging {
         use std::io::{self, Write};
         let _ = io::stderr().flush();
     }
+
+    /// Writes raw subprocess stderr content to the terminal without any prefix.
+    ///
+    /// Unlike `error()`, this does NOT add the "====> ERROR: " prefix.
+    /// Used by executor streaming methods to replay captured stderr so the
+    /// user sees it in real-time while it is also retained for error enrichment.
+    fn raw_stderr(&self, content: &str) {
+        eprint!("{}", content);
+        use std::io::{self, Write};
+        let _ = io::stderr().flush();
+    }
 }
 
 /// Simple messaging utility for use in main function and other contexts
