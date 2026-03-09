@@ -86,6 +86,9 @@ pub enum Commands {
         /// Force resume even when the checkpoint is stale or potentially unsafe
         #[arg(long)]
         force_resume: bool,
+        /// Resume from a specific named stage instead of auto-detecting
+        #[arg(long, value_name = "STAGE")]
+        resume_from: Option<String>,
     },
     /// Remove unused container images
     Clean {
@@ -103,6 +106,9 @@ pub enum Commands {
         /// Force resume even when the checkpoint is stale or potentially unsafe
         #[arg(long)]
         force_resume: bool,
+        /// Resume from a specific named stage instead of auto-detecting
+        #[arg(long, value_name = "STAGE")]
+        resume_from: Option<String>,
     },
     /// Generate a bootable disk image from a built container
     Image {
