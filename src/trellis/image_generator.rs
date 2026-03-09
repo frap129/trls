@@ -124,6 +124,15 @@ pub fn default_output_path(resolved_image_tag: &str) -> PathBuf {
     PathBuf::from(format!("./{}-{}.img", image_name, date_str))
 }
 
+/// EFI System Partition overhead for bootc GPT layout (512 MiB, bootc default)
+const ESP_OVERHEAD_BYTES: u64 = 512 * 1024 * 1024;
+/// Boot partition overhead for bootc GPT layout (1 GiB, bootc default)
+const BOOT_OVERHEAD_BYTES: u64 = 1_073_741_824;
+/// Growth buffer beyond partition overhead (1 GiB)
+const DISK_BUFFER_BYTES: u64 = 1_073_741_824;
+/// Minimum disk size in GB (accommodates ESP + boot + minimal root)
+const MINIMUM_DISK_GB: u64 = 4;
+
 /// Handles bootable disk image generation operations.
 pub struct ImageGenerator<'a> {
     config: &'a TrellisConfig,
@@ -172,7 +181,7 @@ impl<'a> ImageGenerator<'a> {
                 self.msg("Calculating disk size automatically...");
                 let calculated_size = self.calculate_disk_size(image_tag)?;
                 self.msg(&format!(
-                    "Calculated disk size: {}GB (container + 1GB buffer)",
+                    "Calculated disk size: {}GB (container + ~1.5GB partition overhead + 1GB buffer)",
                     calculated_size
                 ));
                 calculated_size
@@ -260,7 +269,7 @@ impl<'a> ImageGenerator<'a> {
 
     /// Calculate recommended disk size based on container image size.
     ///
-    /// Formula: container_size + 1GB, rounded up to nearest GB
+    /// Formula: container_size + ESP overhead (~512MiB) + boot overhead (~1GiB) + 1GiB buffer, rounded up to nearest GB
     ///
     /// # Arguments
     ///
@@ -272,14 +281,14 @@ impl<'a> ImageGenerator<'a> {
     pub fn calculate_disk_size(&self, image_tag: &str) -> Result<u64> {
         let size_bytes = self.get_image_size_bytes(image_tag)?;
 
-        // Add 1GB buffer (in bytes)
-        let total_bytes = size_bytes + 1_073_741_824; // 1GB = 1024^3 bytes
+        // Add ESP + boot partition overhead + buffer (in bytes)
+        let total_bytes = size_bytes + ESP_OVERHEAD_BYTES + BOOT_OVERHEAD_BYTES + DISK_BUFFER_BYTES;
 
         // Convert to GB and round up
         let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
 
-        // Ensure minimum size of 2GB for safety
-        Ok(size_gb.max(2))
+        // Ensure minimum size for safety
+        Ok(size_gb.max(MINIMUM_DISK_GB))
     }
 
     /// Create the image file using fallocate.
@@ -1062,27 +1071,30 @@ mod tests {
 
     #[test]
     fn disk_size_calculation_formula_small_image() {
-        // Test: 500MB image + 1GB buffer = 1.5GB -> rounds up to 2GB minimum
+        // Test: 500MB image + 512MiB ESP + 1GiB boot + 1GiB buffer = ~3GB -> min 4GB
         let size_bytes: u64 = 500_000_000; // ~500MB
-        let total_bytes = size_bytes + 1_073_741_824; // Add 1GB buffer
+        let total_bytes = size_bytes + ESP_OVERHEAD_BYTES + BOOT_OVERHEAD_BYTES + DISK_BUFFER_BYTES;
         let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
-        let final_size = size_gb.max(2);
+        let final_size = size_gb.max(MINIMUM_DISK_GB);
 
         assert_eq!(
-            final_size, 2,
-            "500MB + 1GB buffer should result in 2GB (minimum)"
+            final_size, 4,
+            "500MB + ~1.5GB partition overhead + 1GB buffer should result in 4GB (minimum)"
         );
     }
 
     #[test]
     fn disk_size_calculation_formula_large_image() {
-        // Test: 3GB image + 1GB buffer = 4GB exactly
+        // Test: 3GB image + 512MiB ESP + 1GiB boot + 1GiB buffer = ~5.5GB -> 6GB
         let size_bytes: u64 = 3_221_225_472; // ~3GB
-        let total_bytes = size_bytes + 1_073_741_824; // Add 1GB buffer
+        let total_bytes = size_bytes + ESP_OVERHEAD_BYTES + BOOT_OVERHEAD_BYTES + DISK_BUFFER_BYTES;
         let size_gb = (total_bytes as f64 / 1_073_741_824.0).ceil() as u64;
-        let final_size = size_gb.max(2);
+        let final_size = size_gb.max(MINIMUM_DISK_GB);
 
-        assert_eq!(final_size, 4, "3GB + 1GB buffer should result in 4GB");
+        assert_eq!(
+            final_size, 6,
+            "3GB + ~1.5GB partition overhead + 1GB buffer should result in 6GB"
+        );
     }
 
     #[test]
