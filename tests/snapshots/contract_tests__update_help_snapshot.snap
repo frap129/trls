@@ -1,5 +1,6 @@
 ---
 source: tests/contract_tests.rs
+assertion_line: 37
 info:
   program: trls
   args:
@@ -14,8 +15,9 @@ A macro command that runs build and bootc upgrade
 Usage: trls update [OPTIONS]
 
 Options:
-      --resume        Resume a previously failed or interrupted build from the latest valid checkpoint
-      --force-resume  Force resume even when the checkpoint is stale or potentially unsafe
-  -h, --help          Print help
+      --resume               Resume a previously failed or interrupted build from the latest valid checkpoint
+      --force-resume         Force resume even when the checkpoint is stale or potentially unsafe
+      --resume-from <STAGE>  Resume from a specific named stage instead of auto-detecting
+  -h, --help                 Print help
 
 ----- stderr -----

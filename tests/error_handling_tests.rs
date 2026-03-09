@@ -134,6 +134,7 @@ fn test_app_with_corrupted_config() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test".to_string()),
         podman_build_cache: None,
@@ -336,6 +337,7 @@ fn test_app_with_invalid_stages_directory() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test".to_string()),
         podman_build_cache: None,

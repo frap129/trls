@@ -40,6 +40,7 @@ fn test_trellis_app_creation_success() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     let app = TrellisApp::new(cli);
@@ -52,6 +53,7 @@ fn test_trellis_app_with_custom_executor() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     let executor = Arc::new(MockScenarios::all_success());
@@ -67,6 +69,7 @@ fn test_build_command_execution() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
@@ -137,6 +140,7 @@ fn test_update_command_execution() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
@@ -159,6 +163,7 @@ fn test_build_with_empty_stages_fails() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
@@ -208,6 +213,7 @@ fn test_build_with_command_failure() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
@@ -231,6 +237,7 @@ fn test_build_with_missing_containerfiles() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
@@ -251,6 +258,7 @@ fn test_configuration_validation_integration() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.builder_tag = Some("test-rootfs".to_string()); // Same as rootfs_tag - should fail validation
@@ -274,6 +282,7 @@ fn test_multi_stage_build_success() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -293,6 +302,7 @@ fn test_auto_clean_integration() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.auto_clean = true;
@@ -320,6 +330,7 @@ fn test_cache_configuration_applied() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
@@ -341,6 +352,7 @@ fn test_extra_contexts_and_mounts() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.extra_contexts = vec!["context1=/tmp".to_string()];
@@ -361,6 +373,7 @@ fn test_custom_rootfs_base() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_base = Some("fedora:39".to_string());
@@ -385,6 +398,7 @@ fn test_build_command_with_quiet_flag() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
@@ -504,6 +518,7 @@ fn test_update_command_with_quiet_flag() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.config_path = Some(temp_config_path);
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
@@ -561,6 +576,7 @@ fn test_build_resume_no_checkpoint_fails() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -610,6 +626,7 @@ fn test_build_without_resume_runs_all_stages() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: false,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
@@ -629,6 +646,7 @@ fn test_build_resume_skips_completed_stages() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -695,6 +713,7 @@ fn test_build_resume_ambiguous_state_fails() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec![
@@ -753,6 +772,7 @@ fn test_build_resume_stale_checkpoint_blocks_without_force() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: false, // Stale checkpoint should block
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
@@ -835,6 +855,7 @@ fn test_build_resume_stale_checkpoint_proceeds_with_force() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: true, // Should proceed despite staleness
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
@@ -909,6 +930,7 @@ fn test_build_resume_force_overrides_ambiguous() {
     let mut cli = create_test_cli_with_command(Commands::Build {
         resume: true,
         force_resume: true, // Force override
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec![
@@ -976,6 +998,7 @@ fn test_update_resume_no_checkpoint_fails() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
@@ -1030,6 +1053,7 @@ fn test_update_resume_success_then_bootc_upgrade() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
@@ -1112,6 +1136,7 @@ fn test_update_resume_build_fails_no_bootc() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: true,
         force_resume: false,
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
@@ -1178,6 +1203,7 @@ fn test_update_force_resume_accepted() {
     let mut cli = create_test_cli_with_command(Commands::Update {
         resume: true,
         force_resume: true, // Force resume to override stale checkpoint
+        resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];

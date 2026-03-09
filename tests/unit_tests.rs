@@ -20,6 +20,7 @@ fn create_test_cli() -> Cli {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -307,6 +308,7 @@ fn test_trellis_app_creation() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -339,6 +341,7 @@ fn test_auto_clean_config() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -575,6 +578,7 @@ rootfs_base = "ubuntu:22.04"
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -623,6 +627,7 @@ rootfs_base = "ubuntu:22.04"
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -671,6 +676,7 @@ fn test_both_absent_falls_through_to_default() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -719,6 +725,7 @@ builder_tag = "custom-builder"
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("trellis-builder".to_string()), // Explicitly set to default
         podman_build_cache: None,
@@ -767,6 +774,7 @@ rootfs_tag = "custom-rootfs"
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -855,6 +863,7 @@ fn test_non_interactive_flag_propagates_to_config() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -890,6 +899,7 @@ fn test_interactive_mode_is_default() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -1071,6 +1081,7 @@ fn test_dry_run_false_for_non_clean_commands() {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
@@ -1106,6 +1117,7 @@ fn test_dry_run_false_for_update_command() {
         command: Commands::Update {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,

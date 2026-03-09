@@ -19,6 +19,7 @@ fn create_test_cli(
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag,
         podman_build_cache: None,

@@ -17,6 +17,7 @@ fn create_minimal_cli() -> Cli {
         command: Commands::Build {
             resume: false,
             force_resume: false,
+            resume_from: None,
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
