@@ -831,7 +831,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    /// Create a minimal TrellisConfig for testing.
+    /// Unit test helper — integration tests use tests/common::create_test_config()
+    ///
+    /// This local helper is used by inline unit tests which cannot import from
+    /// tests/common/mod.rs (Rust's standard pattern: unit tests in source files
+    /// have their own minimal helpers, integration tests share common utilities).
     fn create_test_config() -> TrellisConfig {
         TrellisConfig {
             builder_stages: vec!["base".to_string()],

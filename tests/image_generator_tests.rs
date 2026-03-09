@@ -2,39 +2,13 @@ mod common;
 
 use anyhow::Result;
 use common::mocks::*;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
-use trellis::config::TrellisConfig;
 use trellis::trellis::image_generator::ImageGenerator;
-
-/// Create a minimal TrellisConfig for testing.
-fn create_test_config() -> TrellisConfig {
-    TrellisConfig {
-        builder_stages: vec!["base".to_string()],
-        builder_tag: "test-builder".to_string(),
-        podman_build_cache: false,
-        auto_clean: false,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: PathBuf::from("/tmp"),
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: "scratch".to_string(),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_tag: "trellis-rootfs".to_string(),
-        hooks_dir: None,
-        quiet: false,
-        non_interactive: false,
-        dry_run: false,
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    }
-}
 
 #[test]
 fn get_image_size_bytes_parses_valid_size() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     executor
         .expect_podman_inspect()
@@ -49,7 +23,7 @@ fn get_image_size_bytes_parses_valid_size() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_small_image() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 500MB image
     executor
@@ -69,7 +43,7 @@ fn calculate_disk_size_small_image() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_larger_image() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 3GB image
     executor
@@ -89,7 +63,7 @@ fn calculate_disk_size_larger_image() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_rounds_up() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 2.5GB image
     let two_point_five_gb = (2.5 * 1_073_741_824.0) as u64;
@@ -108,7 +82,7 @@ fn calculate_disk_size_rounds_up() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_adds_partition_overhead_and_buffer() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 5GB image exactly
     let five_gb = 5_u64 * 1_073_741_824;
@@ -130,7 +104,7 @@ fn calculate_disk_size_adds_partition_overhead_and_buffer() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_small_image_just_overhead() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // Very small image - 100MB
     let one_hundred_mb = 100_000_000;
@@ -152,7 +126,7 @@ fn calculate_disk_size_small_image_just_overhead() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_very_large_image() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 50GB image
     let fifty_gb = 50_u64 * 1_073_741_824;
@@ -174,7 +148,7 @@ fn calculate_disk_size_very_large_image() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_fractional_bytes() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     // 1.7GB image
     let one_point_seven_gb = (1.7 * 1_073_741_824.0) as u64;
@@ -193,7 +167,7 @@ fn calculate_disk_size_fractional_bytes() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_error_on_invalid_image_size() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     executor
         .expect_podman_inspect()
@@ -211,7 +185,7 @@ fn calculate_disk_size_error_on_invalid_image_size() -> Result<()> {
 
 #[test]
 fn calculate_disk_size_error_on_invalid_size_format() -> Result<()> {
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
     executor.expect_podman_inspect().returning(|_| {
         Ok(create_success_output(
@@ -236,7 +210,7 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
     // 2. The method internally calls calculate_disk_size()
     // 3. The calculated size (4GB for 2.5GB image) is used for creating the disk image
 
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
 
     // Mock podman_inspect to return 2.5GB image size
@@ -305,7 +279,7 @@ fn generate_bootable_image_with_automatic_sizing_integration() -> Result<()> {
 fn generate_bootable_image_automatic_sizing_uses_correct_size() -> Result<()> {
     // Direct unit test verifying the sizing calculation
     // Verify: 2.5GB + 1GiB ESP + 0.5GiB buffer = 4GB
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
 
     // 2.5GB image: 2684354560 bytes
@@ -328,7 +302,7 @@ fn generate_bootable_image_automatic_sizing_uses_correct_size() -> Result<()> {
 fn test_explicit_size_skips_auto_detection() -> Result<()> {
     // Test: When explicit size_gb is provided, podman_inspect should NOT be called
     // The absence of a podman_inspect expectation proves the explicit path was taken
-    let config = create_test_config();
+    let config = common::create_test_config(Path::new("/tmp"));
     let mut executor = MockCommandExecutor::new();
 
     // Mock podman_images to validate image exists
@@ -390,7 +364,7 @@ fn test_explicit_size_skips_auto_detection() -> Result<()> {
 #[test]
 fn test_install_bootable_system_quiet_failure_produces_enriched_error() -> Result<()> {
     // Test: Quiet path failures produce enriched errors through execute_with_dispatch
-    let mut config = create_test_config();
+    let mut config = common::create_test_config(Path::new("/tmp"));
     config.quiet = true;
 
     let mut executor = MockCommandExecutor::new();
@@ -444,7 +418,7 @@ fn test_install_bootable_system_quiet_failure_produces_enriched_error() -> Resul
 #[test]
 fn test_install_bootable_system_streaming_failure_produces_enriched_error() -> Result<()> {
     // Test: Streaming path failures produce enriched errors through execute_with_dispatch
-    let mut config = create_test_config();
+    let mut config = common::create_test_config(Path::new("/tmp"));
     config.quiet = false;
 
     let mut executor = MockCommandExecutor::new();
