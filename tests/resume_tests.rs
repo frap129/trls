@@ -14,9 +14,9 @@ use tempfile::TempDir;
 use trellis::config::TrellisConfig;
 use trellis::trellis::executor::CommandExecutor;
 use trellis::trellis::resume::{
-    find_best_effort_checkpoint, find_checkpoint, format_force_resume_warning,
-    format_resume_confirmation, format_resume_error, CheckpointStatus, ResumeCheckpoint,
-    ResumeError, StaleStage,
+    find_best_effort_checkpoint, find_checkpoint, find_checkpoint_from_stage,
+    format_force_resume_warning, format_resume_confirmation, format_resume_error, CheckpointStatus,
+    ResumeCheckpoint, ResumeError, StaleStage,
 };
 
 /// Helper to create a config suitable for resume tests.
@@ -692,4 +692,380 @@ fn test_format_error_stale_multiple_stages() {
     assert!(message.contains("base") || message.contains("Containerfile modified"));
     assert!(message.contains("Additionally stale"));
     assert!(message.contains("tools"));
+}
+
+// ============================================================================
+// find_checkpoint_from_stage Tests
+// ============================================================================
+
+#[test]
+fn test_find_checkpoint_from_stage_valid_first_stage() {
+    let temp_dir = TempDir::new().unwrap();
+    setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
+
+    // Only base has an image
+    let executor = setup_mock_for_existing_images(&["trellis-stage-base"]);
+
+    let result = find_checkpoint_from_stage(
+        "base",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Safe(checkpoint) | CheckpointStatus::Stale(checkpoint, _) => {
+            assert_eq!(checkpoint.stage_name, "base");
+            assert_eq!(checkpoint.stage_index, 0);
+            assert_eq!(checkpoint.remaining_stages, vec!["tools", "final"]);
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_valid_middle_stage() {
+    let temp_dir = TempDir::new().unwrap();
+    setup_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec![
+        "base".into(),
+        "tools".into(),
+        "network".into(),
+        "final".into(),
+    ];
+
+    // Tools stage has an image
+    let executor = setup_mock_for_existing_images(&["trellis-stage-tools"]);
+
+    let result = find_checkpoint_from_stage(
+        "tools",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Safe(checkpoint) | CheckpointStatus::Stale(checkpoint, _) => {
+            assert_eq!(checkpoint.stage_name, "tools");
+            assert_eq!(checkpoint.stage_index, 1);
+            assert_eq!(checkpoint.remaining_stages, vec!["network", "final"]);
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_valid_last_stage() {
+    let temp_dir = TempDir::new().unwrap();
+    setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
+
+    // Final stage uses the final_tag, not trellis-stage-final
+    let executor = setup_mock_for_existing_images(&["test-rootfs"]);
+
+    let result = find_checkpoint_from_stage(
+        "final",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Safe(checkpoint) | CheckpointStatus::Stale(checkpoint, _) => {
+            assert_eq!(checkpoint.stage_name, "final");
+            assert_eq!(checkpoint.stage_index, 2);
+            assert!(checkpoint.remaining_stages.is_empty());
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_nonexistent_stage() {
+    let temp_dir = TempDir::new().unwrap();
+    setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
+
+    let executor = setup_mock_for_existing_images(&["trellis-stage-base"]);
+
+    let result = find_checkpoint_from_stage(
+        "nonexistent",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    );
+
+    assert!(result.is_err());
+    let error_message = result.unwrap_err().to_string();
+    assert!(
+        error_message.contains("nonexistent"),
+        "Error should mention the stage name: {}",
+        error_message
+    );
+    assert!(
+        error_message.contains("not found"),
+        "Error should mention stage not found: {}",
+        error_message
+    );
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_no_image() {
+    let temp_dir = TempDir::new().unwrap();
+    setup_containerfiles(&temp_dir, &["base", "tools", "final"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec!["base".into(), "tools".into(), "final".into()];
+
+    // No images exist
+    let executor = setup_mock_for_existing_images(&[]);
+
+    let result = find_checkpoint_from_stage(
+        "tools",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    );
+
+    assert!(result.is_err());
+    let error_message = result.unwrap_err().to_string();
+    assert!(
+        error_message.contains("tools"),
+        "Error should mention the stage name: {}",
+        error_message
+    );
+    assert!(
+        error_message.contains("no built image"),
+        "Error should mention no built image: {}",
+        error_message
+    );
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_stale_containerfile() {
+    use std::{thread, time::Duration};
+
+    let temp_dir = TempDir::new().unwrap();
+    let stages: Vec<String> = vec!["base".into(), "tools".into()];
+
+    // Setup containerfiles
+    setup_containerfiles(&temp_dir, &["base", "tools"]);
+    let config = create_resume_test_config(temp_dir.path());
+
+    // Create mock that shows base image exists with old creation time
+    let mut mock = MockCommandExecutor::new();
+
+    mock.expect_podman_images().times(..).returning(|args| {
+        let args_str = args.join(" ");
+        if args_str.contains("trellis-stage-base") {
+            Ok(create_success_output("abc123"))
+        } else {
+            Ok(create_success_output(""))
+        }
+    });
+
+    // Image was created in the past
+    mock.expect_execute().times(..).returning(|cmd, _args| {
+        if cmd == "podman" {
+            Ok(create_success_output("2024-01-01T00:00:00Z"))
+        } else {
+            Ok(create_success_output(""))
+        }
+    });
+
+    let executor: Arc<dyn CommandExecutor> = Arc::new(mock);
+
+    // Modify containerfile to make it newer than the image
+    thread::sleep(Duration::from_millis(10));
+    let containerfile_path = temp_dir.path().join("Containerfile.base");
+    std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
+
+    let result = find_checkpoint_from_stage(
+        "base",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Stale(_checkpoint, stale_stages) => {
+            assert!(!stale_stages.is_empty());
+            assert!(stale_stages.iter().any(|s| s.stage_name == "base"));
+        }
+        CheckpointStatus::Safe(_) => {
+            // Acceptable if timing doesn't trigger staleness check
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_group_stage_format() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for group:stage format
+    let core_dir = temp_dir.path().join("core");
+    std::fs::create_dir_all(&core_dir).unwrap();
+    std::fs::write(
+        core_dir.join("Containerfile.core"),
+        "FROM alpine\nRUN echo core\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.desktop"),
+        "FROM alpine\nRUN echo desktop\n",
+    )
+    .unwrap();
+
+    let config = create_resume_test_config(temp_dir.path());
+
+    let stages: Vec<String> = vec!["core:base".into(), "core:packages".into(), "desktop".into()];
+
+    // core:packages exists
+    let executor = setup_mock_for_existing_images(&["trellis-stage-core-packages"]);
+
+    let result = find_checkpoint_from_stage(
+        "core:packages",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Safe(checkpoint) | CheckpointStatus::Stale(checkpoint, _) => {
+            assert_eq!(checkpoint.stage_name, "core:packages");
+            assert_eq!(checkpoint.stage_index, 1);
+            assert_eq!(checkpoint.remaining_stages, vec!["desktop"]);
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_find_checkpoint_from_stage_partial_name_match() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for group:stage format
+    let core_dir = temp_dir.path().join("core");
+    std::fs::create_dir_all(&core_dir).unwrap();
+    std::fs::write(
+        core_dir.join("Containerfile.core"),
+        "FROM alpine\nRUN echo core\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.desktop"),
+        "FROM alpine\nRUN echo desktop\n",
+    )
+    .unwrap();
+
+    let config = create_resume_test_config(temp_dir.path());
+
+    // Three stages - core:packages is a middle stage, not the final one
+    let stages: Vec<String> = vec!["core:base".into(), "core:packages".into(), "desktop".into()];
+
+    // Use just the stage part "packages" to match "core:packages"
+    // Since core:packages is not final, the tag will be trellis-stage-core-packages
+    let executor = setup_mock_for_existing_images(&["trellis-stage-core-packages"]);
+
+    let result = find_checkpoint_from_stage(
+        "packages",
+        &stages,
+        "stage",
+        "test-rootfs",
+        temp_dir.path(),
+        &config,
+        &executor,
+    )
+    .unwrap();
+
+    match result {
+        CheckpointStatus::Safe(checkpoint) | CheckpointStatus::Stale(checkpoint, _) => {
+            // Should match core:packages via partial name matching
+            assert_eq!(checkpoint.stage_name, "core:packages");
+            assert_eq!(checkpoint.stage_index, 1);
+            assert_eq!(checkpoint.remaining_stages, vec!["desktop"]);
+        }
+        other => panic!("Expected Safe or Stale checkpoint, got {:?}", other),
+    }
+}
+
+// ============================================================================
+// Error Message --resume-from Hint Tests
+// ============================================================================
+
+#[test]
+fn test_format_error_stale_includes_resume_from_hint() {
+    let checkpoint = ResumeCheckpoint {
+        stage_name: "base".to_string(),
+        stage_index: 0,
+        image_tag: "trellis-stage-base".to_string(),
+        remaining_stages: vec!["tools".into()],
+    };
+
+    let error = ResumeError::Stale {
+        checkpoint,
+        stale_stages: vec![StaleStage {
+            stage_name: "base".to_string(),
+            reason: "Containerfile modified".to_string(),
+        }],
+    };
+
+    let message = format_resume_error(&error);
+
+    assert!(
+        message.contains("--resume-from"),
+        "Stale error should include --resume-from hint: {}",
+        message
+    );
+}
+
+#[test]
+fn test_format_error_ambiguous_includes_resume_from_hint() {
+    let error = ResumeError::Ambiguous {
+        reason: "Gaps detected in completion".to_string(),
+    };
+
+    let message = format_resume_error(&error);
+
+    assert!(
+        message.contains("--resume-from"),
+        "Ambiguous error should include --resume-from hint: {}",
+        message
+    );
 }

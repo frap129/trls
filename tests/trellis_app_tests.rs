@@ -1282,3 +1282,256 @@ fn test_update_force_resume_accepted() {
         result.unwrap_err()
     );
 }
+
+// ============================================================================
+// --resume-from CLI Option Integration Tests
+// ============================================================================
+
+/// Helper to setup a mock executor with fresh images for specific tags
+fn setup_fresh_image_mock(mock: &mut MockCommandExecutor, existing_tags: &[&str]) {
+    let existing_tags: Vec<String> = existing_tags.iter().map(|t| t.to_string()).collect();
+
+    mock.expect_podman_images()
+        .times(..)
+        .returning(move |args| {
+            // Check for builder tag query
+            if args
+                .iter()
+                .any(|a| a.contains("reference=localhost/test-builder"))
+            {
+                return Ok(create_success_output("localhost/test-builder:latest\n"));
+            }
+
+            let args_str = args.join(" ");
+            let image_exists = existing_tags
+                .iter()
+                .any(|tag| args_str.contains(tag.as_str()));
+
+            if image_exists {
+                Ok(create_success_output("abc123def456"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Fresh images - timestamps in the future
+    mock.expect_execute().times(..).returning(|cmd, _args| {
+        if cmd == "podman" {
+            Ok(create_success_output("2030-01-01T00:00:00Z"))
+        } else {
+            Ok(create_success_output(""))
+        }
+    });
+}
+
+/// Helper to setup a mock executor for successful builds
+fn setup_build_success_mock(mock: &mut MockCommandExecutor) {
+    mock.expect_podman_build_streaming()
+        .times(..)
+        .returning(|_| Ok(create_success_streaming()));
+
+    mock.expect_podman_build()
+        .times(..)
+        .returning(|_| Ok(create_success_output("Build completed")));
+}
+
+#[test]
+fn test_build_resume_from_valid_stage() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for stages
+    std::fs::write(
+        temp_dir.path().join("Containerfile.base"),
+        "FROM alpine\nRUN echo base\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.tools"),
+        "FROM scratch\nRUN echo tools\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.final"),
+        "FROM scratch\nRUN echo final\n",
+    )
+    .unwrap();
+
+    // Setup CLI with --resume-from=base
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: Some("base".to_string()),
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+
+    // Create executor that shows base image exists
+    let mut mock = MockCommandExecutor::new();
+    setup_fresh_image_mock(&mut mock, &["trellis-stage-base"]);
+    setup_build_success_mock(&mut mock);
+
+    let executor = Arc::new(mock);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(
+        result.is_ok(),
+        "Build with --resume-from=base should succeed: {:?}",
+        result.unwrap_err()
+    );
+}
+
+#[test]
+fn test_build_resume_from_nonexistent_stage_fails() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for stages
+    std::fs::write(
+        temp_dir.path().join("Containerfile.base"),
+        "FROM alpine\nRUN echo base\n",
+    )
+    .unwrap();
+
+    // Setup CLI with --resume-from pointing to nonexistent stage
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: Some("nonexistent".to_string()),
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string()];
+
+    // Create mock executor with builder image present
+    let mut mock = MockCommandExecutor::new();
+    mock.expect_podman_images().times(..).returning(|args| {
+        // Return builder image as present
+        if args
+            .iter()
+            .any(|a| a.contains("reference=localhost/test-builder"))
+        {
+            return Ok(create_success_output("localhost/test-builder:latest\n"));
+        }
+        Ok(create_success_output(""))
+    });
+
+    let executor = Arc::new(mock);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err());
+    let error_message = result.unwrap_err().to_string();
+    assert!(
+        error_message.contains("nonexistent"),
+        "Error should mention the nonexistent stage: {}",
+        error_message
+    );
+}
+
+#[test]
+fn test_build_resume_from_no_image_fails() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for stages
+    std::fs::write(
+        temp_dir.path().join("Containerfile.base"),
+        "FROM alpine\nRUN echo base\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.tools"),
+        "FROM scratch\nRUN echo tools\n",
+    )
+    .unwrap();
+
+    // Setup CLI with --resume-from=tools (but no image exists)
+    let mut cli = create_test_cli_with_command(Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: Some("tools".to_string()),
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Create executor where builder exists but stage images don't
+    let mut mock = MockCommandExecutor::new();
+    mock.expect_podman_images().times(..).returning(|args| {
+        // Return builder image as present
+        if args
+            .iter()
+            .any(|a| a.contains("reference=localhost/test-builder"))
+        {
+            return Ok(create_success_output("localhost/test-builder:latest\n"));
+        }
+        // No stage images exist
+        Ok(create_success_output(""))
+    });
+
+    let executor = Arc::new(mock);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(result.is_err());
+    let error_message = result.unwrap_err().to_string();
+    assert!(
+        error_message.contains("no built image"),
+        "Error should mention no built image: {}",
+        error_message
+    );
+}
+
+#[test]
+fn test_update_resume_from_valid_stage() {
+    let temp_dir = TempDir::new().unwrap();
+
+    // Create containerfiles for stages
+    std::fs::write(
+        temp_dir.path().join("Containerfile.base"),
+        "FROM alpine\nRUN echo base\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp_dir.path().join("Containerfile.tools"),
+        "FROM scratch\nRUN echo tools\n",
+    )
+    .unwrap();
+
+    // Setup CLI with --resume-from=base for update command
+    let mut cli = create_test_cli_with_command(Commands::Update {
+        resume: false,
+        force_resume: false,
+        resume_from: Some("base".to_string()),
+    });
+    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+
+    // Create executor that shows base image exists
+    let mut mock = MockCommandExecutor::new();
+    setup_fresh_image_mock(&mut mock, &["trellis-stage-base"]);
+    setup_build_success_mock(&mut mock);
+
+    // Add bootc mocking for update command
+    mock.expect_bootc().times(1).returning(|args| {
+        if args.contains(&"--version".to_string()) {
+            Ok(create_success_output("bootc 1.0.0"))
+        } else {
+            panic!("unexpected bootc call with args: {:?}", args)
+        }
+    });
+    mock.expect_bootc_streaming()
+        .times(1)
+        .returning(|_| Ok(create_success_streaming()));
+
+    let executor = Arc::new(mock);
+    let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
+    let app = TrellisApp::with_executor(cli, executor).unwrap();
+
+    let result = app.run_with_user_interaction(user_interaction);
+    assert!(
+        result.is_ok(),
+        "Update with --resume-from=base should succeed: {:?}",
+        result.unwrap_err()
+    );
+}
