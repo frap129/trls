@@ -185,3 +185,43 @@ fn test_bootc_fallback() {
         "Should include bootc command in fallback, got: {result}"
     );
 }
+
+// ============================================================================
+// Empty stderr handling (inherited IO / passthrough commands)
+// ============================================================================
+
+#[test]
+fn test_empty_stderr_graceful_message() {
+    let result = enrich_error("podman run", "");
+
+    assert!(
+        result.contains("[trls error] podman run failed"),
+        "Should contain command name in error, got: {result}"
+    );
+    assert!(
+        result.contains("displayed directly in the terminal above"),
+        "Should indicate output was displayed in terminal, got: {result}"
+    );
+    assert!(
+        !result.contains("Raw output below:"),
+        "Should NOT contain 'Raw output below:' for empty stderr, got: {result}"
+    );
+}
+
+#[test]
+fn test_whitespace_only_stderr_graceful_message() {
+    let result = enrich_error("podman run", "   \n  \t  ");
+
+    assert!(
+        result.contains("[trls error] podman run failed"),
+        "Should contain command name in error, got: {result}"
+    );
+    assert!(
+        result.contains("displayed directly in the terminal above"),
+        "Should indicate output was displayed in terminal, got: {result}"
+    );
+    assert!(
+        !result.contains("Raw output below:"),
+        "Should NOT contain 'Raw output below:' for whitespace-only stderr, got: {result}"
+    );
+}
