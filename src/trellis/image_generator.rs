@@ -18,7 +18,9 @@ use std::{
     sync::Arc,
 };
 
-use super::{common::TrellisMessaging, executor::CommandExecutor};
+use super::{
+    common::TrellisMessaging, execution::execute_with_dispatch, executor::CommandExecutor,
+};
 use crate::config::{Config, TrellisConfig};
 
 /// Deserialization structure for podman inspect output.
@@ -648,22 +650,23 @@ impl<'a> ImageGenerator<'a> {
             "--bootloader".to_string(),
             "systemd".to_string(),
         ]);
-        let (status, _output) = if self.config.quiet {
-            let output = self.executor.podman_run(&run_args)?;
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(anyhow!("Bootc install failed: {}", stderr));
-            }
-            (output.status, String::new())
-        } else {
-            self.executor.podman_run_streaming(&run_args)?
-        };
-        if !status.success() {
-            return Err(anyhow!(
-                "Bootc install failed with exit code: {:?}",
-                status.code()
-            ));
-        }
+
+        // Use execute_with_dispatch for unified error enrichment.
+        // The streaming path uses podman_run_passthrough to preserve the FD chain
+        // for nested process communication (podman→bootc→mkfs).
+        let executor = Arc::clone(&self.executor);
+        let executor2 = Arc::clone(&self.executor);
+        let args1 = run_args.clone();
+        let args2 = run_args;
+
+        execute_with_dispatch(
+            self.config.quiet,
+            "bootc install",
+            "Failed to install bootable system",
+            move || executor.podman_run(&args1),
+            move || executor2.podman_run_passthrough(&args2),
+        )?;
+
         Ok(())
     }
 
