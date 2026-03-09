@@ -12,6 +12,8 @@
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 use std::{
+    fs::Permissions,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -129,6 +131,55 @@ const ESP_OVERHEAD_BYTES: u64 = 1_073_741_824;
 /// Rootfs buffer to allow headroom beyond the container image size (0.5 GiB)
 const ROOTFS_BUFFER_BYTES: u64 = 536_870_912;
 
+/// Save device file permissions for later restoration.
+///
+/// Reads the permission mode for each path that exists. Paths that don't exist
+/// or can't be read are silently skipped (device files may not all exist).
+///
+/// This is a workaround for podman bugs (#24894, #26382, #11270) that can change
+/// /dev/null permissions when running with --privileged and -v /dev:/dev.
+///
+/// # Arguments
+///
+/// * `paths` - Slice of device paths to save permissions for
+///
+/// # Returns
+///
+/// A Vec of (path, mode) tuples for paths that were successfully read
+fn save_device_permissions(paths: &[&str]) -> Vec<(PathBuf, u32)> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|meta| (PathBuf::from(path), meta.permissions().mode()))
+        })
+        .collect()
+}
+
+/// Restore device file permissions from saved values.
+///
+/// Attempts to restore each saved permission. Errors are collected and returned
+/// rather than failing immediately, allowing the caller to decide how to report them.
+///
+/// # Arguments
+///
+/// * `saved` - Slice of (path, mode) tuples from `save_device_permissions`
+///
+/// # Returns
+///
+/// A Vec of (path, error) tuples for any paths that failed to restore
+fn restore_device_permissions(saved: &[(PathBuf, u32)]) -> Vec<(PathBuf, std::io::Error)> {
+    saved
+        .iter()
+        .filter_map(|(path, mode)| {
+            std::fs::set_permissions(path, Permissions::from_mode(*mode))
+                .err()
+                .map(|e| (path.clone(), e))
+        })
+        .collect()
+}
+
 /// Handles bootable disk image generation operations.
 pub struct ImageGenerator<'a> {
     config: &'a TrellisConfig,
@@ -185,10 +236,29 @@ impl<'a> ImageGenerator<'a> {
         };
         // Create image file
         self.create_image_file(output_path, final_size)?;
-        // Install bootable system using the ORIGINAL container image
-        self.install_bootable_system(image_tag, output_path, filesystem)?;
-        // Inject trellis configuration into the INSTALLED disk image
-        self.inject_configuration_to_disk(output_path, root_password)?;
+
+        // Save device permissions before privileged podman operations
+        // Workaround: podman --privileged can change /dev/null permissions
+        // See: podman issues #24894, #26382, #11270
+        let device_paths = ["/dev/null", "/dev/zero"];
+        let saved_perms = save_device_permissions(&device_paths);
+
+        let result = self
+            .install_bootable_system(image_tag, output_path, filesystem)
+            .and_then(|_| self.inject_configuration_to_disk(output_path, root_password));
+
+        // Restore device permissions regardless of operation outcome
+        let restore_errors = restore_device_permissions(&saved_perms);
+        for (path, err) in &restore_errors {
+            self.warning(&format!(
+                "Failed to restore permissions for {}: {}",
+                path.display(),
+                err
+            ));
+        }
+
+        result?;
+
         self.msg("Bootable image generated successfully");
         Ok(())
     }
