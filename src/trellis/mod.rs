@@ -15,7 +15,7 @@ use crate::{
     config::{ConfigValidator, TrellisConfig},
 };
 
-use common::TrellisMessaging;
+use common::{TrellisMessager, TrellisMessaging};
 use executor::{CommandExecutor, RealCommandExecutor};
 use std::io::{self, BufRead};
 
@@ -45,7 +45,8 @@ pub struct RealUserInteraction;
 
 impl UserInteraction for RealUserInteraction {
     fn prompt_yes_no(&self, message: &str) -> Result<bool> {
-        eprint!("{message}");
+        let messager = TrellisMessager;
+        messager.raw_stderr(message);
 
         let stdin = io::stdin();
         let mut handle = stdin.lock();
