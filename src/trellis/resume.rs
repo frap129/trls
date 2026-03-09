@@ -231,6 +231,94 @@ pub fn find_best_effort_checkpoint(
     Ok(None)
 }
 
+/// Finds a resume checkpoint from a specific named stage.
+///
+/// Unlike `find_checkpoint` which auto-detects the latest consecutive stage,
+/// this function targets a specific stage by name for --resume-from functionality.
+///
+/// # Arguments
+///
+/// * `target_stage` - The stage name to resume from (e.g., "base" or "core:packages")
+/// * `stages` - List of stage names in build order
+/// * `tmp_name` - Temporary name prefix for stage tags
+/// * `final_tag` - Tag for the final stage image
+/// * `stages_dir` - Path to the stages directory for Containerfile lookup
+/// * `config` - `TrellisConfig` for containerfile discovery
+/// * `executor` - Command executor for podman queries
+///
+/// # Returns
+///
+/// A `CheckpointStatus` indicating the state of the targeted checkpoint.
+///
+/// # Errors
+///
+/// Returns an error if the target stage is not found in the stages list,
+/// or if the target stage has no built image.
+pub fn find_checkpoint_from_stage(
+    target_stage: &str,
+    stages: &[String],
+    tmp_name: &str,
+    final_tag: &str,
+    stages_dir: &Path,
+    config: &TrellisConfig,
+    executor: &Arc<dyn CommandExecutor>,
+) -> Result<CheckpointStatus> {
+    // Find target_stage in stages by name
+    // Support both "stage" and "group:stage" formats
+    let stage_index = stages
+        .iter()
+        .position(|s| {
+            // Exact match
+            s == target_stage ||
+            // Match group:stage format against just the stage part
+            ContainerfileDiscovery::parse_stage_name_option(s)
+                .map(|(_, stage_name)| stage_name == target_stage)
+                .unwrap_or(false) ||
+            // Match just stage name against group:stage input
+            ContainerfileDiscovery::parse_stage_name_option(target_stage)
+                .map(|(_, stage_name)| s == &stage_name || s == target_stage)
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{}",
+                resume::RESUME_FROM_STAGE_NOT_FOUND.replace("{}", target_stage)
+            )
+        })?;
+
+    let stage = &stages[stage_index];
+    let is_final = stage_index == stages.len() - 1;
+    let tag = compute_stage_tag(stage, tmp_name, final_tag, is_final);
+
+    // Check if the image exists
+    if !check_image_exists(&tag, executor)? {
+        anyhow::bail!(
+            "{}",
+            resume::RESUME_FROM_NO_IMAGE.replace("{}", target_stage)
+        );
+    }
+
+    // Build remaining stages
+    let remaining_stages: Vec<String> = stages.iter().skip(stage_index + 1).cloned().collect();
+
+    let checkpoint = ResumeCheckpoint {
+        stage_name: stage.clone(),
+        stage_index,
+        image_tag: tag.clone(),
+        remaining_stages,
+    };
+
+    // Check staleness of the target stage
+    let completed_for_staleness = vec![(stage.clone(), tag)];
+    let stale_stages = check_staleness(&completed_for_staleness, stages_dir, config, executor)?;
+
+    if stale_stages.is_empty() {
+        Ok(CheckpointStatus::Safe(checkpoint))
+    } else {
+        Ok(CheckpointStatus::Stale(checkpoint, stale_stages))
+    }
+}
+
 /// Checks staleness of all completed stages.
 ///
 /// Validates the full chain of completed stages, not just the checkpoint stage,
@@ -463,18 +551,20 @@ pub fn format_resume_error(error: &ResumeError) -> String {
             }
 
             msg.push_str(&format!(
-                "\n{} to continue anyway:\n  trls build --resume --force-resume",
-                resume::FORCE_RESUME_HINT
+                "\n{} to continue anyway:\n  trls build --resume --force-resume\n{}",
+                resume::FORCE_RESUME_HINT,
+                resume::RESUME_FROM_HINT
             ));
 
             msg
         }
         ResumeError::Ambiguous { reason } => {
             format!(
-                "{}: {}\nRun 'trls build' for a clean build, or {}:\n  trls build --resume --force-resume",
+                "{}: {}\nRun 'trls build' for a clean build, or {}:\n  trls build --resume --force-resume\n{}",
                 resume::AMBIGUOUS_STATE,
                 reason,
-                resume::FORCE_RESUME_HINT
+                resume::FORCE_RESUME_HINT,
+                resume::RESUME_FROM_HINT
             )
         }
     }

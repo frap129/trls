@@ -286,7 +286,50 @@ impl<'a> Trellis<'a> {
         let effective_stages: Vec<String>;
         let base_image_override: Option<String>;
 
-        if self.config.resume {
+        // --resume-from takes precedence over auto-detection --resume
+        if let Some(ref target_stage) = self.config.resume_from {
+            let checkpoint_status = resume::find_checkpoint_from_stage(
+                target_stage,
+                &self.config.rootfs_stages,
+                "stage",
+                &self.config.rootfs_tag,
+                &self.config.stages_dir,
+                self.config,
+                &self.executor,
+            )?;
+
+            match checkpoint_status {
+                resume::CheckpointStatus::Safe(checkpoint) => {
+                    self.msg(&resume::format_resume_confirmation(
+                        &checkpoint,
+                        self.config.rootfs_stages.len(),
+                    ));
+                    if !checkpoint.remaining_stages.is_empty() {
+                        base_image_override = Some(checkpoint.image_tag);
+                        effective_stages = checkpoint.remaining_stages;
+                    } else {
+                        self.msg("All stages already built. Nothing to do.");
+                        return Ok(());
+                    }
+                }
+                resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
+                    if self.config.force_resume {
+                        let reasons: Vec<String> =
+                            stale_stages.iter().map(|s| s.reason.clone()).collect();
+                        self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
+                        base_image_override = Some(checkpoint.image_tag);
+                        effective_stages = checkpoint.remaining_stages;
+                    } else {
+                        let err = resume::ResumeError::Stale {
+                            checkpoint,
+                            stale_stages,
+                        };
+                        anyhow::bail!("{}", resume::format_resume_error(&err));
+                    }
+                }
+                _ => unreachable!("find_checkpoint_from_stage only returns Safe or Stale"),
+            }
+        } else if self.config.resume {
             let status = resume::find_checkpoint(
                 &self.config.rootfs_stages,
                 "stage",
