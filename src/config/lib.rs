@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -8,7 +11,10 @@ use crate::{
     trellis::constants::{containers, paths},
 };
 
-use super::merger::{merge_optional_string, BoolMerger, ConfigMerger};
+use super::merger::{
+    merge_option_config, merge_optional_string, merge_vec_config, merge_vec_pathbuf_config,
+    BoolMerger,
+};
 use super::validator::ConfigValidator;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -135,7 +141,7 @@ impl TrellisConfig {
     /// # Errors
     ///
     /// Returns an error if the file exists but cannot be read or parsed.
-    fn load_from_file(config_path: &PathBuf) -> Result<Config> {
+    fn load_from_file(config_path: &Path) -> Result<Config> {
         if config_path.exists() {
             let content = fs::read_to_string(config_path)
                 .with_context(|| format!("Failed to read config file: {config_path:?}"))?;
@@ -154,14 +160,18 @@ impl TrellisConfig {
         let env_config = file_config.environment.as_ref();
 
         TrellisConfig {
-            builder_stages: Vec::merge(
-                cli.builder_stages.clone(),
-                Self::get_build_field(build_config, |b| &b.builder_stages),
+            builder_stages: merge_vec_config(
+                &cli.builder_stages,
+                Self::get_build_field(build_config, |b| &b.builder_stages)
+                    .as_deref()
+                    .unwrap_or(&[]),
                 Vec::new(),
             ),
-            rootfs_stages: Vec::merge(
-                cli.rootfs_stages.clone(),
-                Self::get_build_field(build_config, |b| &b.rootfs_stages),
+            rootfs_stages: merge_vec_config(
+                &cli.rootfs_stages,
+                Self::get_build_field(build_config, |b| &b.rootfs_stages)
+                    .as_deref()
+                    .unwrap_or(&[]),
                 Vec::new(),
             ),
             rootfs_base: merge_optional_string(
@@ -169,14 +179,18 @@ impl TrellisConfig {
                 Self::get_build_field(build_config, |b| &b.rootfs_base),
                 "scratch".to_string(),
             ),
-            extra_contexts: Vec::merge(
-                cli.extra_contexts.clone(),
-                Self::get_build_field(build_config, |b| &b.extra_contexts),
+            extra_contexts: merge_vec_config(
+                &cli.extra_contexts,
+                Self::get_build_field(build_config, |b| &b.extra_contexts)
+                    .as_deref()
+                    .unwrap_or(&[]),
                 Vec::new(),
             ),
-            extra_mounts: Vec::merge(
-                cli.extra_mounts.clone(),
-                Self::get_build_field(build_config, |b| &b.extra_mounts),
+            extra_mounts: merge_vec_pathbuf_config(
+                &cli.extra_mounts,
+                Self::get_build_field(build_config, |b| &b.extra_mounts)
+                    .as_deref()
+                    .unwrap_or(&[]),
                 Vec::new(),
             ),
             builder_tag: merge_optional_string(
@@ -195,14 +209,14 @@ impl TrellisConfig {
                 false,
             ),
             auto_clean: cli.auto_clean || build_config.and_then(|b| b.auto_clean).unwrap_or(false),
-            pacman_cache: Option::merge(
-                cli.pacman_cache.clone(),
-                Some(Self::get_env_field(env_config, |e| &e.pacman_cache)),
+            pacman_cache: merge_option_config(
+                &cli.pacman_cache,
+                &Self::get_env_field(env_config, |e| &e.pacman_cache),
                 None,
             ),
-            aur_cache: Option::merge(
-                cli.aur_cache.clone(),
-                Some(Self::get_env_field(env_config, |e| &e.aur_cache)),
+            aur_cache: merge_option_config(
+                &cli.aur_cache,
+                &Self::get_env_field(env_config, |e| &e.aur_cache),
                 None,
             ),
             stages_dir: cli

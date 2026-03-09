@@ -1,56 +1,45 @@
 use std::path::PathBuf;
 
-/// Trait for merging configuration values with CLI precedence.
-///
-/// This trait provides type-safe merging of CLI values, configuration file values,
-/// and default values, with CLI values taking highest precedence.
-pub trait ConfigMerger<T> {
-    /// Merge CLI value, file value, and default value with CLI precedence.
-    ///
-    /// # Arguments
-    ///
-    /// * `cli_value` - Value from CLI arguments (highest precedence)
-    /// * `file_value` - Value from configuration file (medium precedence)
-    /// * `default_value` - Default value (lowest precedence)
-    ///
-    /// # Returns
-    ///
-    /// The merged value according to precedence rules
-    fn merge(cli_value: T, file_value: Option<T>, default_value: T) -> T;
-}
-
-/// Merger implementation for Vec<String> fields.
+/// Merges Vec<String> configuration values with CLI precedence.
 ///
 /// For vectors, CLI values take precedence if non-empty, otherwise use file values,
 /// falling back to default (empty vector).
-impl ConfigMerger<Vec<String>> for Vec<String> {
-    fn merge(
-        cli_value: Vec<String>,
-        file_value: Option<Vec<String>>,
-        _default_value: Vec<String>,
-    ) -> Vec<String> {
-        if !cli_value.is_empty() {
-            cli_value
-        } else {
-            file_value.unwrap_or_default()
-        }
+///
+/// # Arguments
+///
+/// * `cli` - Value from CLI arguments (highest precedence)
+/// * `file` - Value from configuration file (medium precedence)
+/// * `default` - Default value (lowest precedence)
+pub fn merge_vec_config(cli: &[String], file: &[String], default: Vec<String>) -> Vec<String> {
+    if !cli.is_empty() {
+        cli.to_vec()
+    } else if !file.is_empty() {
+        file.to_vec()
+    } else {
+        default
     }
 }
 
-/// Merger implementation for Vec<PathBuf> fields.
+/// Merges Vec<PathBuf> configuration values with CLI precedence.
 ///
-/// Similar to Vec<String> but for PathBuf vectors.
-impl ConfigMerger<Vec<PathBuf>> for Vec<PathBuf> {
-    fn merge(
-        cli_value: Vec<PathBuf>,
-        file_value: Option<Vec<PathBuf>>,
-        _default_value: Vec<PathBuf>,
-    ) -> Vec<PathBuf> {
-        if !cli_value.is_empty() {
-            cli_value
-        } else {
-            file_value.unwrap_or_default()
-        }
+/// Similar to `merge_vec_config` but for PathBuf vectors.
+///
+/// # Arguments
+///
+/// * `cli` - Value from CLI arguments (highest precedence)
+/// * `file` - Value from configuration file (medium precedence)
+/// * `default` - Default value (lowest precedence)
+pub fn merge_vec_pathbuf_config(
+    cli: &[PathBuf],
+    file: &[PathBuf],
+    default: Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    if !cli.is_empty() {
+        cli.to_vec()
+    } else if !file.is_empty() {
+        file.to_vec()
+    } else {
+        default
     }
 }
 
@@ -67,18 +56,22 @@ pub fn merge_optional_string(
     cli_value.or(file_value).unwrap_or(default_value)
 }
 
-/// Merger implementation for Option<T> fields.
+/// Merges Option<T> configuration values with CLI precedence.
 ///
 /// For optional fields, CLI values take precedence if Some,
 /// otherwise use file values (which may also be None).
-impl<T> ConfigMerger<Option<T>> for Option<T> {
-    fn merge(
-        cli_value: Option<T>,
-        file_value: Option<Option<T>>,
-        _default_value: Option<T>,
-    ) -> Option<T> {
-        cli_value.or_else(|| file_value.flatten())
-    }
+///
+/// # Arguments
+///
+/// * `cli` - Value from CLI arguments (highest precedence)
+/// * `file` - Value from configuration file (medium precedence)
+/// * `default` - Default value (lowest precedence)
+pub fn merge_option_config<T: Clone>(
+    cli: &Option<T>,
+    file: &Option<T>,
+    default: Option<T>,
+) -> Option<T> {
+    cli.clone().or_else(|| file.clone()).or(default)
 }
 
 /// Merger implementation for boolean fields with Option<bool> CLI values.
@@ -100,24 +93,20 @@ mod tests {
     #[test]
     fn test_vec_string_merger() {
         // CLI value takes precedence when non-empty
-        let result = Vec::<String>::merge(
-            vec!["cli".to_string()],
-            Some(vec!["file".to_string()]),
+        let result = merge_vec_config(
+            &["cli".to_string()],
+            &["file".to_string()],
             vec!["default".to_string()],
         );
         assert_eq!(result, vec!["cli"]);
 
         // File value used when CLI is empty
-        let result = Vec::<String>::merge(
-            vec![],
-            Some(vec!["file".to_string()]),
-            vec!["default".to_string()],
-        );
+        let result = merge_vec_config(&[], &["file".to_string()], vec!["default".to_string()]);
         assert_eq!(result, vec!["file"]);
 
-        // Default used when both CLI and file are empty/None
-        let result = Vec::<String>::merge(vec![], None, vec!["default".to_string()]);
-        assert_eq!(result, Vec::<String>::new());
+        // Default used when both CLI and file are empty
+        let result = merge_vec_config(&[], &[], vec!["default".to_string()]);
+        assert_eq!(result, vec!["default"]);
     }
 
     #[test]
@@ -151,19 +140,15 @@ mod tests {
     #[test]
     fn test_option_merger() {
         // CLI value takes precedence when Some
-        let result = Option::<String>::merge(
-            Some("cli".to_string()),
-            Some(Some("file".to_string())),
-            None,
-        );
+        let result = merge_option_config(&Some("cli".to_string()), &Some("file".to_string()), None);
         assert_eq!(result, Some("cli".to_string()));
 
         // File value used when CLI is None
-        let result = Option::<String>::merge(None, Some(Some("file".to_string())), None);
+        let result = merge_option_config(&None, &Some("file".to_string()), None);
         assert_eq!(result, Some("file".to_string()));
 
         // None when both CLI and file are None
-        let result = Option::<String>::merge(None, None, None);
+        let result: Option<String> = merge_option_config(&None, &None, None);
         assert_eq!(result, None);
     }
 
