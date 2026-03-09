@@ -386,3 +386,112 @@ fn test_explicit_size_skips_auto_detection() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn test_install_bootable_system_quiet_failure_produces_enriched_error() -> Result<()> {
+    // Test: Quiet path failures produce enriched errors through execute_with_dispatch
+    let mut config = create_test_config();
+    config.quiet = true;
+
+    let mut executor = MockCommandExecutor::new();
+
+    // Mock execute returning success for the mkfs.fat check
+    executor
+        .expect_execute()
+        .times(..)
+        .returning(|command, _args| {
+            if command == "podman" {
+                // For the mkfs.fat/mkfs.vfat check
+                Ok(create_success_output("/usr/bin/mkfs.fat"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Mock podman_run returning failure with stderr for quiet path
+    executor
+        .expect_podman_run()
+        .returning(|_args| Ok(create_failure_output("Error: image not known")));
+
+    let generator = ImageGenerator::new(&config, Arc::new(executor));
+
+    // Call install_bootable_system (which internally uses execute_with_dispatch)
+    let result = generator.install_bootable_system(
+        "test:latest",
+        std::path::Path::new("/tmp/test.img"),
+        "ext4",
+    );
+
+    // Assert result is Err
+    assert!(result.is_err(), "Should fail on bootc install error");
+
+    // Assert error message contains enriched format
+    let err_msg = result.unwrap_err().to_string();
+    assert!(
+        err_msg.contains("[trls error]"),
+        "Error should be enriched with [trls error], got: {}",
+        err_msg
+    );
+    assert!(
+        err_msg.contains("Image not found"),
+        "Error should be pattern matched to 'Image not found', got: {}",
+        err_msg
+    );
+
+    Ok(())
+}
+
+#[test]
+fn test_install_bootable_system_streaming_failure_produces_enriched_error() -> Result<()> {
+    // Test: Streaming path failures produce enriched errors through execute_with_dispatch
+    let mut config = create_test_config();
+    config.quiet = false;
+
+    let mut executor = MockCommandExecutor::new();
+
+    // Mock execute returning success for the mkfs.fat check
+    executor
+        .expect_execute()
+        .times(..)
+        .returning(|command, _args| {
+            if command == "podman" {
+                // For the mkfs.fat/mkfs.vfat check
+                Ok(create_success_output("/usr/bin/mkfs.fat"))
+            } else {
+                Ok(create_success_output(""))
+            }
+        });
+
+    // Mock podman_run_passthrough returning failure status with empty stderr
+    // (passthrough behavior - stderr went to terminal, so empty in capture)
+    executor
+        .expect_podman_run_passthrough()
+        .returning(|_args| Ok(create_failure_streaming("")));
+
+    let generator = ImageGenerator::new(&config, Arc::new(executor));
+
+    // Call install_bootable_system (which internally uses execute_with_dispatch)
+    let result = generator.install_bootable_system(
+        "test:latest",
+        std::path::Path::new("/tmp/test.img"),
+        "ext4",
+    );
+
+    // Assert result is Err
+    assert!(result.is_err(), "Should fail on bootc install error");
+
+    // Assert error message contains enriched format
+    let err_msg = result.unwrap_err().to_string();
+    assert!(
+        err_msg.contains("[trls error]"),
+        "Error should be enriched with [trls error], got: {}",
+        err_msg
+    );
+    assert!(
+        err_msg.contains("bootc install failed"),
+        "Error should contain 'bootc install failed' for empty stderr case, got: {}",
+        err_msg
+    );
+
+    Ok(())
+}
