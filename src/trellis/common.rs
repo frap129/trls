@@ -1,7 +1,5 @@
 //! Common utilities and traits shared across trellis modules.
 
-use super::discovery::ContainerfileDiscovery;
-
 /// Compute the image tag for a given build stage.
 ///
 /// For multi-stage builds (group:stage format), returns "trellis-{image_prefix}-{group}-{stage}".
@@ -22,8 +20,7 @@ pub fn compute_stage_tag(
 ) -> String {
     if is_final {
         final_tag.to_string()
-    } else if let Some((group, stage_name)) = ContainerfileDiscovery::parse_stage_name_option(stage)
-    {
+    } else if let Some((group, stage_name)) = stage.split_once(':') {
         format!("trellis-{}-{}-{}", image_prefix, group, stage_name)
     } else {
         format!("trellis-{}-{}", image_prefix, stage)

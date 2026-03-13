@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 
-/// Merges Vec<String> configuration values with CLI precedence.
+/// Merges `Vec<String>` configuration values with CLI precedence.
 ///
 /// For vectors, CLI values take precedence if non-empty, otherwise use file values,
 /// falling back to default (empty vector).
@@ -33,7 +33,7 @@ pub fn merge_vec_config(cli: &[String], file: &[String], default: Vec<String>) -
     }
 }
 
-/// Merges Vec<PathBuf> configuration values with CLI precedence.
+/// Merges `Vec<PathBuf>` configuration values with CLI precedence.
 ///
 /// Similar to `merge_vec_config` but for PathBuf vectors.
 ///
@@ -69,7 +69,7 @@ pub fn merge_optional_string(
     cli_value.or(file_value).unwrap_or(default_value)
 }
 
-/// Merges Option<T> configuration values with CLI precedence.
+/// Merges `Option<T>` configuration values with CLI precedence.
 ///
 /// For optional fields, CLI values take precedence if Some,
 /// otherwise use file values (which may also be None).
@@ -87,7 +87,7 @@ pub fn merge_option_config<T: Clone>(
     cli.clone().or_else(|| file.clone()).or(default)
 }
 
-/// Merger implementation for boolean fields with Option<bool> CLI values.
+/// Merger implementation for boolean fields with `Option<bool>` CLI values.
 ///
 /// For booleans, CLI values take precedence if Some,
 /// otherwise use file values, falling back to default.

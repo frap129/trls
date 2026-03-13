@@ -43,6 +43,8 @@ fn is_running_as_root(skip_check: bool) -> Result<bool> {
     // Method 2: Fallback to direct libc call
     #[cfg(unix)]
     {
+        // SAFETY: libc::getuid() is a simple FFI call with no preconditions — it always
+        // succeeds and returns the real user ID of the calling process.
         unsafe { Ok(libc::getuid() == 0) }
     }
 }

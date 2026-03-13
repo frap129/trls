@@ -31,7 +31,7 @@ pub struct ResumeCheckpoint {
 pub enum CheckpointStatus {
     /// Checkpoint is valid, safe to resume
     Safe(ResumeCheckpoint),
-    /// Checkpoint exists but Containerfile changed; Vec<StaleStage> contains all stale stages
+    /// Checkpoint exists but Containerfile changed; `Vec<StaleStage>` contains all stale stages
     Stale(ResumeCheckpoint, Vec<StaleStage>),
     /// Non-consecutive completion or other ambiguity; String = explanation
     Ambiguous(String),
