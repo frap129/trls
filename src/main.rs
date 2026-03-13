@@ -1,9 +1,6 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::Parser;
-use std::{
-    io::{self},
-    process,
-};
+use std::process;
 
 mod cli;
 mod config;
@@ -11,7 +8,7 @@ mod trellis;
 
 use cli::Cli;
 use trellis::{
-    common::{TrellisMessager, TrellisMessaging},
+    common::{read_yes_no_response, TrellisMessager, TrellisMessaging},
     TrellisApp,
 };
 
@@ -53,28 +50,17 @@ fn is_running_as_root(skip_check: bool) -> Result<bool> {
 /// Prompts the user to continue when not running as root.
 ///
 /// Displays a warning about potential permission issues and asks for confirmation.
-/// Uses buffered reading for better performance and reliability.
 ///
 /// # Errors
 ///
 /// Returns an error if stdin/stderr operations fail.
 fn prompt_continue_as_non_root() -> Result<bool> {
-    use std::io::BufRead;
-
     let messager = TrellisMessager::new();
     messager.warning("Running trls as non-root user");
     messager.warning("Container operations may fail or require additional permissions");
     messager.prompt("Do you want to continue? [y/N]: ");
 
-    let stdin = io::stdin();
-    let mut handle = stdin.lock();
-    let mut input = String::new();
-    handle
-        .read_line(&mut input)
-        .context("Failed to read user input")?;
-
-    let response = input.trim().to_lowercase();
-    Ok(response == "y" || response == "yes")
+    read_yes_no_response()
 }
 
 fn main() -> Result<()> {

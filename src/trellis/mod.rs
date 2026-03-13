@@ -12,12 +12,11 @@ use std::sync::Arc;
 
 use crate::{
     cli::{Cli, Commands},
-    config::{ConfigValidator, TrellisConfig},
+    config::{ConfigValidator, StageType, TrellisConfig},
 };
 
-use common::{TrellisMessager, TrellisMessaging};
+use common::{read_yes_no_response, TrellisMessager, TrellisMessaging};
 use executor::{CommandExecutor, RealCommandExecutor};
-use std::io::{self, BufRead};
 
 /// Trait for handling user interactions like prompts and confirmations.
 /// This allows for dependency injection and mocking in tests.
@@ -47,16 +46,7 @@ impl UserInteraction for RealUserInteraction {
     fn prompt_yes_no(&self, message: &str) -> Result<bool> {
         let messager = TrellisMessager;
         messager.raw_stderr(message);
-
-        let stdin = io::stdin();
-        let mut handle = stdin.lock();
-        let mut input = String::new();
-        handle
-            .read_line(&mut input)
-            .context("Failed to read user input")?;
-
-        let response = input.trim().to_lowercase();
-        Ok(response == "y" || response == "yes")
+        read_yes_no_response()
     }
 }
 
@@ -423,7 +413,7 @@ impl<'a> Trellis<'a> {
     }
 
     pub fn build_builder_container(&self) -> Result<()> {
-        ConfigValidator::validate_stages(&self.config.builder_stages, "builder")?;
+        ConfigValidator::validate_stages(&self.config.builder_stages, StageType::Builder)?;
 
         self.builder.build_multistage_container(
             "builder",
@@ -442,7 +432,7 @@ impl<'a> Trellis<'a> {
     }
 
     pub fn build_rootfs_container(&self) -> Result<()> {
-        ConfigValidator::validate_stages(&self.config.rootfs_stages, "rootfs")?;
+        ConfigValidator::validate_stages(&self.config.rootfs_stages, StageType::Rootfs)?;
 
         // Check if builder container exists before building rootfs
         if !self.check_builder_container_exists()? {

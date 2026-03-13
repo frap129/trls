@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::builder::compute_stage_tag;
+use super::common::compute_stage_tag;
 use super::constants::resume;
 use super::discovery::ContainerfileDiscovery;
 use super::executor::CommandExecutor;
@@ -70,7 +70,7 @@ pub struct StaleStage {
 /// # Arguments
 ///
 /// * `stages` - List of stage names in build order
-/// * `tmp_name` - Temporary name prefix for stage tags
+/// * `image_prefix` - Semantic prefix for intermediate image tags (e.g., "stage", "builder")
 /// * `final_tag` - Tag for the final stage image
 /// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman queries
@@ -85,7 +85,7 @@ pub struct StaleStage {
 /// checks encounter filesystem or command execution errors.
 pub fn find_checkpoint(
     stages: &[String],
-    tmp_name: &str,
+    image_prefix: &str,
     final_tag: &str,
     config: &TrellisConfig,
     executor: &Arc<dyn CommandExecutor>,
@@ -100,7 +100,7 @@ pub fn find_checkpoint(
 
     for (i, stage) in stages.iter().enumerate() {
         let is_final = i == stages.len() - 1;
-        let tag = compute_stage_tag(stage, tmp_name, final_tag, is_final);
+        let tag = compute_stage_tag(stage, image_prefix, final_tag, is_final);
 
         let image_exists = check_image_exists(&tag, executor)?;
 
@@ -181,12 +181,13 @@ pub fn find_checkpoint(
 /// Finds the best-effort checkpoint when --force-resume is used.
 ///
 /// Walks stages back-to-front and finds the latest stage with a completed image,
-/// regardless of gaps in completion.
+/// regardless of gaps in completion. Unlike `find_checkpoint`, this skips
+/// staleness checks (no `config` needed) since force-resume explicitly bypasses safety.
 ///
 /// # Arguments
 ///
 /// * `stages` - List of stage names in build order
-/// * `tmp_name` - Temporary name prefix for stage tags
+/// * `image_prefix` - Semantic prefix for intermediate image tags (e.g., "stage", "builder")
 /// * `final_tag` - Tag for the final stage image
 /// * `executor` - Command executor for podman queries
 ///
@@ -199,7 +200,7 @@ pub fn find_checkpoint(
 /// Returns an error if querying Podman for images fails.
 pub fn find_best_effort_checkpoint(
     stages: &[String],
-    tmp_name: &str,
+    image_prefix: &str,
     final_tag: &str,
     executor: &Arc<dyn CommandExecutor>,
 ) -> Result<Option<ResumeCheckpoint>> {
@@ -211,7 +212,7 @@ pub fn find_best_effort_checkpoint(
     for i in (0..stages.len()).rev() {
         let stage = &stages[i];
         let is_final = i == stages.len() - 1;
-        let tag = compute_stage_tag(stage, tmp_name, final_tag, is_final);
+        let tag = compute_stage_tag(stage, image_prefix, final_tag, is_final);
 
         if check_image_exists(&tag, executor)? {
             let remaining_stages: Vec<String> = stages.iter().skip(i + 1).cloned().collect();
@@ -237,7 +238,7 @@ pub fn find_best_effort_checkpoint(
 ///
 /// * `target_stage` - The stage name to resume from (e.g., "base" or "core:packages")
 /// * `stages` - List of stage names in build order
-/// * `tmp_name` - Temporary name prefix for stage tags
+/// * `image_prefix` - Semantic prefix for intermediate image tags (e.g., "stage", "builder")
 /// * `final_tag` - Tag for the final stage image
 /// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman queries
@@ -253,7 +254,7 @@ pub fn find_best_effort_checkpoint(
 pub fn find_checkpoint_from_stage(
     target_stage: &str,
     stages: &[String],
-    tmp_name: &str,
+    image_prefix: &str,
     final_tag: &str,
     config: &TrellisConfig,
     executor: &Arc<dyn CommandExecutor>,
@@ -283,7 +284,7 @@ pub fn find_checkpoint_from_stage(
 
     let stage = &stages[stage_index];
     let is_final = stage_index == stages.len() - 1;
-    let tag = compute_stage_tag(stage, tmp_name, final_tag, is_final);
+    let tag = compute_stage_tag(stage, image_prefix, final_tag, is_final);
 
     // Check if the image exists
     if !check_image_exists(&tag, executor)? {

@@ -2,8 +2,11 @@ use anyhow::{anyhow, Result};
 use std::{fs, sync::Arc};
 
 use super::{
-    common::TrellisMessaging, constants::labels, discovery::ContainerfileDiscovery,
-    execution::execute_with_dispatch, executor::CommandExecutor,
+    common::{compute_stage_tag, TrellisMessaging},
+    constants::labels,
+    discovery::ContainerfileDiscovery,
+    execution::execute_with_dispatch,
+    executor::CommandExecutor,
 };
 use crate::config::TrellisConfig;
 
@@ -12,22 +15,6 @@ use crate::config::TrellisConfig;
 pub enum BuildType {
     Builder,
     Rootfs,
-}
-
-/// Compute the image tag for a given build stage.
-///
-/// For multi-stage builds (group:stage format), returns "trellis-{tmp_name}-{group}-{stage}".
-/// For simple stages, returns "trellis-{tmp_name}-{stage}".
-/// For the final stage (when is_final is true), returns the final_tag.
-pub fn compute_stage_tag(stage: &str, tmp_name: &str, final_tag: &str, is_final: bool) -> String {
-    if is_final {
-        final_tag.to_string()
-    } else if let Some((group, stage_name)) = ContainerfileDiscovery::parse_stage_name_option(stage)
-    {
-        format!("trellis-{}-{}-{}", tmp_name, group, stage_name)
-    } else {
-        format!("trellis-{}-{}", tmp_name, stage)
-    }
 }
 
 /// Builder for constructing podman commands with type safety.
@@ -127,7 +114,10 @@ impl PodmanCommandBuilder {
         self
     }
 
-    /// Returns the collected arguments for execution via CommandExecutor.
+    /// Finalizes and returns the collected arguments for `podman build`.
+    ///
+    /// Named `build_args` to match the command type (`podman build`).
+    /// See also: `PodmanRunCommandBuilder::run_args` for the run equivalent.
     pub fn build_args(self) -> Vec<String> {
         self.args
     }
@@ -168,14 +158,14 @@ impl<'a> ContainerBuilder<'a> {
     ///
     /// # Arguments
     ///
-    /// * `tmp_name` - Temporary name prefix for intermediate stage tags
+    /// * `image_prefix` - Semantic prefix for intermediate image tags (e.g., "stage", "builder")
     /// * `final_tag` - Tag for the final image
     /// * `build_stages` - List of stages to build (may be subset when resuming)
     /// * `build_type` - Type of build (Builder or Rootfs)
     /// * `base_image_override` - Override base image for the first stage (used when resuming)
     pub fn build_multistage_container(
         &self,
-        tmp_name: &str,
+        image_prefix: &str,
         final_tag: &str,
         build_stages: &[String],
         build_type: BuildType,
@@ -190,7 +180,7 @@ impl<'a> ContainerBuilder<'a> {
             let (group, stage) = ContainerfileDiscovery::parse_stage_name(build_stage);
 
             let is_final = i == build_stages.len() - 1;
-            let tag = compute_stage_tag(build_stage, tmp_name, final_tag, is_final);
+            let tag = compute_stage_tag(build_stage, image_prefix, final_tag, is_final);
 
             // For "group:stage" syntax, look for Containerfile.group containing stage target
             let containerfile_path = if stage != group {
@@ -233,7 +223,9 @@ impl<'a> ContainerBuilder<'a> {
             // Execute build using injected executor
             let build_args = builder.build_args();
             let context_msg = format!("Failed to build stage: {build_stage}");
-            let executor = Arc::clone(&self.executor);
+
+            // Clone executor twice for the two FnOnce closures (each needs ownership)
+            let executor1 = Arc::clone(&self.executor);
             let executor2 = Arc::clone(&self.executor);
             let args1 = build_args.clone();
             let args2 = build_args;
@@ -242,7 +234,7 @@ impl<'a> ContainerBuilder<'a> {
                 self.config.quiet,
                 "podman build",
                 &context_msg,
-                move || executor.podman_build(&args1),
+                move || executor1.podman_build(&args1),
                 move || executor2.podman_build_streaming(&args2),
             )?;
 

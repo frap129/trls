@@ -7,19 +7,11 @@ use super::{
 };
 use crate::config::TrellisConfig;
 
-/// Container capabilities enum for type safety.
-#[derive(Debug, Clone, Copy)]
-pub enum ContainerCapability {
-    All,
-}
-
-impl ContainerCapability {
-    fn as_str(self) -> &'static str {
-        match self {
-            ContainerCapability::All => "all",
-        }
-    }
-}
+/// Container capability string for --cap-add argument.
+///
+/// Currently only "all" is used. If more capabilities are needed in the future,
+/// consider introducing an enum.
+const CONTAINER_CAP_ALL: &str = "all";
 
 /// Builder for constructing podman run commands.
 pub struct PodmanRunCommandBuilder {
@@ -42,9 +34,8 @@ impl PodmanRunCommandBuilder {
         self
     }
 
-    pub fn add_capability(mut self, cap: ContainerCapability) -> Self {
-        self.args
-            .extend(["--cap-add".to_string(), cap.as_str().to_string()]);
+    pub fn add_capability(mut self, cap: &str) -> Self {
+        self.args.extend(["--cap-add".to_string(), cap.to_string()]);
         self
     }
 
@@ -68,7 +59,10 @@ impl PodmanRunCommandBuilder {
         self
     }
 
-    /// Returns the collected arguments for execution via CommandExecutor.
+    /// Finalizes and returns the collected arguments for `podman run`.
+    ///
+    /// Named `run_args` to match the command type (`podman run`).
+    /// See also: `PodmanCommandBuilder::build_args` for the build equivalent.
     pub fn run_args(self) -> Vec<String> {
         self.args
     }
@@ -93,7 +87,7 @@ impl<'a> ContainerRunner<'a> {
 
         let mut builder = PodmanRunCommandBuilder::new()
             .network_host()
-            .add_capability(ContainerCapability::All)
+            .add_capability(CONTAINER_CAP_ALL)
             .remove_on_exit();
 
         // Only add interactive flag (-it) when not in non-interactive mode
@@ -106,7 +100,8 @@ impl<'a> ContainerRunner<'a> {
             .args(args)
             .run_args();
 
-        let executor = Arc::clone(&self.executor);
+        // Clone executor twice for the two FnOnce closures (each needs ownership)
+        let executor1 = Arc::clone(&self.executor);
         let executor2 = Arc::clone(&self.executor);
         let args1 = run_args.clone();
         let args2 = run_args;
@@ -115,7 +110,7 @@ impl<'a> ContainerRunner<'a> {
             self.config.quiet,
             "podman run",
             "Failed to execute podman run command",
-            move || executor.podman_run(&args1),
+            move || executor1.podman_run(&args1),
             move || executor2.podman_run_streaming(&args2),
         )?;
 
@@ -130,7 +125,9 @@ impl<'a> ContainerRunner<'a> {
         self.validate_bootc_available()?;
 
         let upgrade_args = vec!["upgrade".to_string()];
-        let executor = Arc::clone(&self.executor);
+
+        // Clone executor twice for the two FnOnce closures (each needs ownership)
+        let executor1 = Arc::clone(&self.executor);
         let executor2 = Arc::clone(&self.executor);
         let args1 = upgrade_args.clone();
         let args2 = upgrade_args;
@@ -139,7 +136,7 @@ impl<'a> ContainerRunner<'a> {
             self.config.quiet,
             "bootc upgrade",
             "Failed to execute bootc upgrade",
-            move || executor.bootc(&args1),
+            move || executor1.bootc(&args1),
             move || executor2.bootc_streaming(&args2),
         )?;
 

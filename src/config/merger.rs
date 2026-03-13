@@ -1,3 +1,16 @@
+//! Configuration merge utilities with consistent precedence: CLI > Config File > Default.
+//!
+//! All merge functions follow the same precedence pattern:
+//! 1. CLI value (highest) — if provided/non-empty
+//! 2. Config file value (medium) — if provided/non-empty
+//! 3. Default value (lowest) — fallback
+//!
+//! Different functions exist for different type semantics:
+//! - `merge_vec_*`: Vectors use "non-empty" as presence signal
+//! - `merge_optional_string`: Options that must return a value use `unwrap_or(default)`
+//! - `merge_option_config`: Options that may remain None chain with `or(default)`
+//! - `BoolMerger::merge`: Booleans use Option for CLI presence detection
+
 use std::path::PathBuf;
 
 /// Merges Vec<String> configuration values with CLI precedence.

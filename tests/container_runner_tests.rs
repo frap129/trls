@@ -7,7 +7,7 @@ mod common;
 use common::{create_test_config, mocks::*, TestVariation};
 use std::sync::Arc;
 use tempfile::TempDir;
-use trellis::trellis::runner::{ContainerCapability, ContainerRunner, PodmanRunCommandBuilder};
+use trellis::trellis::runner::{ContainerRunner, PodmanRunCommandBuilder};
 
 #[test]
 fn test_container_runner_creation() {
@@ -320,13 +320,6 @@ fn test_run_bootc_upgrade_upgrade_failure() {
 }
 
 #[test]
-fn test_container_capability_enum() {
-    // Test that the enum exists and can be used
-    let _capability = ContainerCapability::All;
-    // Note: as_str() is private, so we just test the enum exists
-}
-
-#[test]
 fn test_podman_run_command_builder_new() {
     let _builder = PodmanRunCommandBuilder::new();
     // Test passes if no panic occurs during creation
@@ -342,7 +335,7 @@ fn test_podman_run_command_builder_default() {
 fn test_podman_run_command_builder_chaining() {
     let _builder = PodmanRunCommandBuilder::new()
         .network_host()
-        .add_capability(ContainerCapability::All)
+        .add_capability("all")
         .remove_on_exit()
         .interactive()
         .image("test-image")
@@ -538,7 +531,7 @@ fn test_podman_run_command_builder_interactive_adds_it_flag() {
 fn test_podman_run_command_builder_no_interactive_no_it_flag() {
     let args = PodmanRunCommandBuilder::new()
         .network_host()
-        .add_capability(ContainerCapability::All)
+        .add_capability("all")
         .remove_on_exit()
         // Note: NO .interactive() call
         .image("test-image")

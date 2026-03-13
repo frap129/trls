@@ -2,6 +2,25 @@ use super::lib::TrellisConfig;
 use crate::trellis::constants::errors;
 use anyhow::{anyhow, Result};
 
+/// Type of stage list being validated.
+#[derive(Debug, Clone, Copy)]
+pub enum StageType {
+    /// Builder stages (pacstrap container)
+    Builder,
+    /// Rootfs stages (final container image)
+    Rootfs,
+}
+
+impl StageType {
+    /// Returns the appropriate error message for empty stage lists.
+    fn empty_error_message(self) -> &'static str {
+        match self {
+            StageType::Builder => errors::NO_BUILDER_STAGES,
+            StageType::Rootfs => errors::NO_ROOTFS_STAGES,
+        }
+    }
+}
+
 /// Centralized configuration validator.
 ///
 /// This module consolidates all configuration validation logic in one place,
@@ -36,19 +55,14 @@ impl ConfigValidator {
     /// # Arguments
     ///
     /// * `stages` - List of stage names to validate
-    /// * `stage_type` - Type of stages for error messaging ("builder" or "rootfs")
+    /// * `stage_type` - Type of stages for error messaging
     ///
     /// # Errors
     ///
     /// Returns an error if the stage list is empty
-    pub fn validate_stages(stages: &[String], stage_type: &str) -> Result<()> {
+    pub fn validate_stages(stages: &[String], stage_type: StageType) -> Result<()> {
         if stages.is_empty() {
-            let error_msg = match stage_type {
-                "builder" => errors::NO_BUILDER_STAGES,
-                "rootfs" => errors::NO_ROOTFS_STAGES,
-                _ => "No stages defined",
-            };
-            return Err(anyhow!(error_msg));
+            return Err(anyhow!(stage_type.empty_error_message()));
         }
         Ok(())
     }
@@ -142,6 +156,11 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::TempDir;
 
+    /// Unit test helper — creates a minimal config with a temp stages_dir.
+    ///
+    /// This is intentionally different from tests/common::create_test_config()
+    /// which is for integration tests. Unit tests in source files use minimal
+    /// local helpers per Rust convention.
     fn create_test_config() -> (TrellisConfig, TempDir) {
         let temp_dir = TempDir::new().unwrap();
         let config = TrellisConfig {
@@ -180,14 +199,14 @@ mod tests {
 
     #[test]
     fn test_validate_stages_empty_builder() {
-        let result = ConfigValidator::validate_stages(&[], "builder");
+        let result = ConfigValidator::validate_stages(&[], StageType::Builder);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("builder"));
     }
 
     #[test]
     fn test_validate_stages_empty_rootfs() {
-        let result = ConfigValidator::validate_stages(&[], "rootfs");
+        let result = ConfigValidator::validate_stages(&[], StageType::Rootfs);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("rootfs"));
     }
@@ -195,7 +214,7 @@ mod tests {
     #[test]
     fn test_validate_stages_non_empty() {
         let stages = vec!["stage1".to_string(), "stage2".to_string()];
-        assert!(ConfigValidator::validate_stages(&stages, "builder").is_ok());
+        assert!(ConfigValidator::validate_stages(&stages, StageType::Builder).is_ok());
     }
 
     #[test]
@@ -240,23 +259,6 @@ mod tests {
         let result = ConfigValidator::validate_cross_dependencies(&config);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("cannot be empty"));
-    }
-
-    #[test]
-    fn test_validate_stages_unknown_type() {
-        let stages = vec!["stage1".to_string()];
-        let result = ConfigValidator::validate_stages(&stages, "unknown");
-        assert!(result.is_ok()); // Should still pass for unknown stage types
-    }
-
-    #[test]
-    fn test_validate_stages_empty_unknown_type() {
-        let result = ConfigValidator::validate_stages(&[], "unknown");
-        assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("No stages defined"));
     }
 
     #[test]

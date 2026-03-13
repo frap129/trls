@@ -1,5 +1,4 @@
 use anyhow::{anyhow, Result};
-use lru::LruCache;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -18,16 +17,19 @@ struct ContainerfileCacheEntry {
     path: PathBuf,
 }
 
-/// LRU cache for containerfile discovery with directory modification time tracking
+/// Simple cache for containerfile discovery with directory modification time tracking.
+///
+/// Uses HashMap instead of LRU since the cache is small (typically <100 entries)
+/// and invalidation happens on directory mtime change anyway.
 struct ContainerfileCache {
-    cache: LruCache<String, ContainerfileCacheEntry>,
+    cache: HashMap<String, ContainerfileCacheEntry>,
     stages_dir_mtime: Option<SystemTime>,
 }
 
 impl ContainerfileCache {
     fn new() -> Self {
         Self {
-            cache: LruCache::new(std::num::NonZeroUsize::new(100).unwrap()),
+            cache: HashMap::new(),
             stages_dir_mtime: None,
         }
     }
@@ -51,13 +53,13 @@ impl ContainerfileCache {
         }
     }
 
-    fn get(&mut self, group: &str) -> Option<&ContainerfileCacheEntry> {
+    fn get(&self, group: &str) -> Option<&ContainerfileCacheEntry> {
         self.cache.get(group)
     }
 
     fn put(&mut self, group: String, path: PathBuf) {
         let entry = ContainerfileCacheEntry { path };
-        self.cache.put(group, entry);
+        self.cache.insert(group, entry);
     }
 
     fn invalidate(&mut self) {
@@ -111,7 +113,7 @@ impl<'a> ContainerfileDiscovery<'a> {
                 return Ok(entry.path.clone());
             } else {
                 // File was deleted, remove from cache and continue with fresh search
-                cache.cache.pop(group);
+                cache.cache.remove(group);
             }
         }
 

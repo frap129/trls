@@ -1,5 +1,35 @@
 //! Common utilities and traits shared across trellis modules.
 
+use super::discovery::ContainerfileDiscovery;
+
+/// Compute the image tag for a given build stage.
+///
+/// For multi-stage builds (group:stage format), returns "trellis-{image_prefix}-{group}-{stage}".
+/// For simple stages, returns "trellis-{image_prefix}-{stage}".
+/// For the final stage (when is_final is true), returns the final_tag.
+///
+/// # Arguments
+///
+/// * `stage` - Stage name, either "stage" or "group:stage" format
+/// * `image_prefix` - Semantic prefix for intermediate image tags (e.g., "stage", "builder")
+/// * `final_tag` - Tag to use for the final stage image
+/// * `is_final` - Whether this is the final stage in the build
+pub fn compute_stage_tag(
+    stage: &str,
+    image_prefix: &str,
+    final_tag: &str,
+    is_final: bool,
+) -> String {
+    if is_final {
+        final_tag.to_string()
+    } else if let Some((group, stage_name)) = ContainerfileDiscovery::parse_stage_name_option(stage)
+    {
+        format!("trellis-{}-{}-{}", image_prefix, group, stage_name)
+    } else {
+        format!("trellis-{}-{}", image_prefix, stage)
+    }
+}
+
 /// Message constants for consistent user output formatting
 mod messages {
     /// Error message prefix
@@ -49,6 +79,29 @@ pub trait TrellisMessaging {
         use std::io::{self, Write};
         let _ = io::stderr().flush();
     }
+}
+
+/// Reads a line from stdin and parses it as a yes/no response.
+///
+/// Returns true if the response is "y" or "yes" (case-insensitive).
+/// This is the shared implementation used by both main.rs prompts and
+/// RealUserInteraction in mod.rs.
+///
+/// # Errors
+///
+/// Returns an error if reading from stdin fails.
+pub fn read_yes_no_response() -> anyhow::Result<bool> {
+    use std::io::{self, BufRead};
+
+    let stdin = io::stdin();
+    let mut handle = stdin.lock();
+    let mut input = String::new();
+    handle
+        .read_line(&mut input)
+        .map_err(|e| anyhow::anyhow!("Failed to read user input: {}", e))?;
+
+    let response = input.trim().to_lowercase();
+    Ok(response == "y" || response == "yes")
 }
 
 /// Simple messaging utility for use in main function and other contexts
