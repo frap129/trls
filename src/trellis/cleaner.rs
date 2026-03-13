@@ -17,13 +17,14 @@ use crate::config::TrellisConfig;
 
 /// Confidence level for image ownership detection.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)] // All variants are part of public API
 pub enum OwnershipConfidence {
     /// Has io.trellis.managed=true label
     Labeled,
     /// Matches trellis-* prefix convention (strong convention, confident removal)
     PrefixMatched,
-    /// Matches configured tag but lacks label or trellis-* prefix
+    /// Matches configured tag but lacks label or trellis-* prefix.
+    /// Reserved for future use when non-Trellis images are rebuilt with trellis-managed images.
+    #[allow(dead_code)]
     ConfiguredTagOnly,
 }
 
@@ -38,34 +39,38 @@ pub enum ArtifactCategory {
 
 /// An artifact that was removed during cleanup.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // All fields are part of public API, used by tests
 pub struct CleanedArtifact {
-    /// Image name
+    /// Image name (retained for API completeness and Debug output)
+    #[allow(dead_code)]
     pub name: String,
     pub size_bytes: u64,
     pub category: ArtifactCategory,
+    /// Confidence level used to identify this artifact (retained for API completeness)
+    #[allow(dead_code)]
     pub confidence: OwnershipConfidence,
 }
 
 /// An artifact skipped because it is in use.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // All fields are part of public API, used by tests
 pub struct SkippedArtifact {
     /// Image name
     pub name: String,
+    /// Size in bytes (retained for API completeness)
+    #[allow(dead_code)]
     pub size_bytes: u64,
-    /// Reason for skipping
+    /// Reason for skipping (retained for API completeness)
+    #[allow(dead_code)]
     pub reason: String,
 }
 
 /// An artifact that could not be confidently verified as Trellis-owned.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // All fields are part of public API, used by tests
 pub struct UnverifiableArtifact {
     /// Image name
     pub name: String,
     pub size_bytes: u64,
-    /// Reason for being unverifiable
+    /// Reason for being unverifiable (retained for API completeness)
+    #[allow(dead_code)]
     pub reason: String,
 }
 
@@ -316,10 +321,7 @@ impl<'a> ImageCleaner<'a> {
     /// Parse an image line in "name:tag|size" format.
     fn parse_image_line(&self, line: &str) -> Option<ImageInfo> {
         let parts: Vec<&str> = line.split('|').collect();
-        if parts.is_empty() {
-            return None;
-        }
-
+        // Note: split() always yields at least one element, so parts[0] is safe
         let name = parts[0].to_string();
         let size_bytes = if parts.len() > 1 {
             // VirtualSize is returned as bytes (numeric)
@@ -436,10 +438,14 @@ impl<'a> ImageCleaner<'a> {
                 Ok(())
             }
             Ok(output) => {
-                // Batch failed - fall back to individual removal
+                // Batch failed - fall back to individual removal.
+                // Log stderr if present for debugging but continue with individual removal.
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 if !stderr.is_empty() {
-                    // Log but don't fail - will try individual
+                    self.warning(&format!(
+                        "Batch removal failed (trying individually): {}",
+                        stderr.trim()
+                    ));
                 }
 
                 for (image, confidence, category) in images {

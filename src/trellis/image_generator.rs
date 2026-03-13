@@ -542,9 +542,9 @@ impl<'a> ImageGenerator<'a> {
         }
 
         // Set root password if provided
-        if let Some(password) = root_password {
+        if let Some(root_passphrase) = root_password {
             self.msg("Setting root password in disk image");
-            if let Err(e) = self.set_root_password_in_shadow(&mount_point, password) {
+            if let Err(e) = self.set_root_password_in_shadow(&mount_point, root_passphrase) {
                 cleanup(self.executor.as_ref(), &mount_point, &loop_device);
                 return Err(e);
             }

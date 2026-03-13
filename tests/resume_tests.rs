@@ -98,14 +98,7 @@ fn test_find_checkpoint_all_stages_completed() {
         "test-rootfs", // final tag
     ]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -130,14 +123,7 @@ fn test_find_checkpoint_first_two_of_three_completed() {
     // Only base and tools have images, final does not
     let executor = setup_mock_for_existing_images(&["trellis-stage-base", "trellis-stage-tools"]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -161,14 +147,7 @@ fn test_find_checkpoint_only_first_completed() {
     // Only base has an image
     let executor = setup_mock_for_existing_images(&["trellis-stage-base"]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -192,14 +171,7 @@ fn test_find_checkpoint_none_completed() {
     // No images exist
     let executor = setup_mock_for_existing_images(&[]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -224,14 +196,7 @@ fn test_find_checkpoint_gap_in_completion() {
     // base and network exist, but tools is missing (gap)
     let executor = setup_mock_for_existing_images(&["trellis-stage-base", "trellis-stage-network"]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -269,14 +234,7 @@ fn test_find_checkpoint_with_group_stage_format() {
     let executor =
         setup_mock_for_existing_images(&["trellis-stage-core-base", "trellis-stage-core-packages"]);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -366,14 +324,7 @@ fn test_checkpoint_stale_containerfile_newer() {
     let containerfile_path = temp_dir.path().join("Containerfile.base");
     std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -419,14 +370,7 @@ fn test_checkpoint_fresh_image_newer() {
 
     let executor: Arc<dyn CommandExecutor> = Arc::new(mock);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -476,14 +420,7 @@ fn test_checkpoint_stale_earlier_stage() {
 
     let executor: Arc<dyn CommandExecutor> = Arc::new(mock);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     // Should detect staleness in the base stage, which affects the whole chain
@@ -620,14 +557,7 @@ fn test_find_checkpoint_empty_stages() {
     let mock = MockCommandExecutor::new();
     let executor: Arc<dyn CommandExecutor> = Arc::new(mock);
 
-    let result = find_checkpoint(
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint(&stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -709,15 +639,7 @@ fn test_find_checkpoint_from_stage_valid_first_stage() {
     // Only base has an image
     let executor = setup_mock_for_existing_images(&["trellis-stage-base"]);
 
-    let result = find_checkpoint_from_stage(
-        "base",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("base", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -746,15 +668,7 @@ fn test_find_checkpoint_from_stage_valid_middle_stage() {
     // Tools stage has an image
     let executor = setup_mock_for_existing_images(&["trellis-stage-tools"]);
 
-    let result = find_checkpoint_from_stage(
-        "tools",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("tools", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -778,15 +692,7 @@ fn test_find_checkpoint_from_stage_valid_last_stage() {
     // Final stage uses the final_tag, not trellis-stage-final
     let executor = setup_mock_for_existing_images(&["test-rootfs"]);
 
-    let result = find_checkpoint_from_stage(
-        "final",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("final", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -809,15 +715,7 @@ fn test_find_checkpoint_from_stage_nonexistent_stage() {
 
     let executor = setup_mock_for_existing_images(&["trellis-stage-base"]);
 
-    let result = find_checkpoint_from_stage(
-        "nonexistent",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    );
+    let result = find_checkpoint_from_stage("nonexistent", &stages, "stage", "test-rootfs", &config, &executor);
 
     assert!(result.is_err());
     let error_message = result.unwrap_err().to_string();
@@ -844,15 +742,7 @@ fn test_find_checkpoint_from_stage_no_image() {
     // No images exist
     let executor = setup_mock_for_existing_images(&[]);
 
-    let result = find_checkpoint_from_stage(
-        "tools",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    );
+    let result = find_checkpoint_from_stage("tools", &stages, "stage", "test-rootfs", &config, &executor);
 
     assert!(result.is_err());
     let error_message = result.unwrap_err().to_string();
@@ -907,15 +797,7 @@ fn test_find_checkpoint_from_stage_stale_containerfile() {
     let containerfile_path = temp_dir.path().join("Containerfile.base");
     std::fs::write(&containerfile_path, "FROM alpine\nRUN echo modified\n").unwrap();
 
-    let result = find_checkpoint_from_stage(
-        "base",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("base", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -955,15 +837,7 @@ fn test_find_checkpoint_from_stage_group_stage_format() {
     // core:packages exists
     let executor = setup_mock_for_existing_images(&["trellis-stage-core-packages"]);
 
-    let result = find_checkpoint_from_stage(
-        "core:packages",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("core:packages", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {
@@ -1003,15 +877,7 @@ fn test_find_checkpoint_from_stage_partial_name_match() {
     // Since core:packages is not final, the tag will be trellis-stage-core-packages
     let executor = setup_mock_for_existing_images(&["trellis-stage-core-packages"]);
 
-    let result = find_checkpoint_from_stage(
-        "packages",
-        &stages,
-        "stage",
-        "test-rootfs",
-        temp_dir.path(),
-        &config,
-        &executor,
-    )
+    let result = find_checkpoint_from_stage("packages", &stages, "stage", "test-rootfs", &config, &executor)
     .unwrap();
 
     match result {

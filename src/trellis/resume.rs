@@ -4,7 +4,6 @@
 //! validating their freshness, and formatting both confirmations and errors.
 
 use anyhow::{Context, Result};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -73,7 +72,6 @@ pub struct StaleStage {
 /// * `stages` - List of stage names in build order
 /// * `tmp_name` - Temporary name prefix for stage tags
 /// * `final_tag` - Tag for the final stage image
-/// * `stages_dir` - Path to the stages directory for Containerfile lookup
 /// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman queries
 ///
@@ -89,7 +87,6 @@ pub fn find_checkpoint(
     stages: &[String],
     tmp_name: &str,
     final_tag: &str,
-    stages_dir: &Path,
     config: &TrellisConfig,
     executor: &Arc<dyn CommandExecutor>,
 ) -> Result<CheckpointStatus> {
@@ -172,7 +169,7 @@ pub fn find_checkpoint(
         .map(|(_, name, tag)| (name.clone(), tag.clone()))
         .collect();
 
-    let stale_stages = check_staleness(&completed_for_staleness, stages_dir, config, executor)?;
+    let stale_stages = check_staleness(&completed_for_staleness, config, executor)?;
 
     if stale_stages.is_empty() {
         Ok(CheckpointStatus::Safe(checkpoint))
@@ -242,7 +239,6 @@ pub fn find_best_effort_checkpoint(
 /// * `stages` - List of stage names in build order
 /// * `tmp_name` - Temporary name prefix for stage tags
 /// * `final_tag` - Tag for the final stage image
-/// * `stages_dir` - Path to the stages directory for Containerfile lookup
 /// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman queries
 ///
@@ -259,7 +255,6 @@ pub fn find_checkpoint_from_stage(
     stages: &[String],
     tmp_name: &str,
     final_tag: &str,
-    stages_dir: &Path,
     config: &TrellisConfig,
     executor: &Arc<dyn CommandExecutor>,
 ) -> Result<CheckpointStatus> {
@@ -310,7 +305,7 @@ pub fn find_checkpoint_from_stage(
 
     // Check staleness of the target stage
     let completed_for_staleness = vec![(stage.clone(), tag)];
-    let stale_stages = check_staleness(&completed_for_staleness, stages_dir, config, executor)?;
+    let stale_stages = check_staleness(&completed_for_staleness, config, executor)?;
 
     if stale_stages.is_empty() {
         Ok(CheckpointStatus::Safe(checkpoint))
@@ -327,7 +322,6 @@ pub fn find_checkpoint_from_stage(
 /// # Arguments
 ///
 /// * `completed_stages` - Vec of (stage_name, image_tag) for all completed stages
-/// * `_stages_dir` - Path to the stages directory (currently unused, reserved for future use)
 /// * `config` - `TrellisConfig` for containerfile discovery
 /// * `executor` - Command executor for podman inspect queries
 ///
@@ -340,7 +334,6 @@ pub fn find_checkpoint_from_stage(
 /// Returns an error if Podman commands fail to execute.
 pub fn check_staleness(
     completed_stages: &[(String, String)],
-    _stages_dir: &Path,
     config: &TrellisConfig,
     executor: &Arc<dyn CommandExecutor>,
 ) -> Result<Vec<StaleStage>> {

@@ -26,8 +26,10 @@ use trellis::{
 ///
 /// Returns an error only if all detection methods fail.
 fn is_running_as_root(skip_check: bool) -> Result<bool> {
-    // Skip root check if requested
+    // Skip root check if requested (but log the bypass for observability)
     if skip_check {
+        let messager = TrellisMessager::new();
+        messager.warning("Root check bypassed via --skip-root-check");
         return Ok(true);
     }
 

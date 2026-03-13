@@ -49,17 +49,11 @@ impl PodmanCommandBuilder {
     /// Creates a new build command with standard capabilities
     pub fn new_build_command() -> Self {
         Self::new()
-            .build_subcommand()
             .network_host()
             .add_capability("sys_admin")
             .add_capability("mknod")
             .squash()
             .label(labels::TRELLIS_MANAGED_KEY, "true")
-    }
-
-    pub fn build_subcommand(self) -> Self {
-        // build subcommand is implicit in executor.podman_build
-        self
     }
 
     pub fn no_cache(mut self, no_cache: bool) -> Self {
@@ -217,12 +211,8 @@ impl<'a> ContainerBuilder<'a> {
 
             // For the first stage, use base_image_override if provided (resume case),
             // otherwise use rootfs_base; for subsequent stages, use the previous stage
-            let base_image = if i == 0 {
-                if let Some(override_base) = base_image_override {
-                    format!("localhost/{}", override_base)
-                } else {
-                    self.determine_base_image(build_type, &last_stage)
-                }
+            let base_image = if i == 0 && base_image_override.is_some() {
+                format!("localhost/{}", base_image_override.unwrap())
             } else {
                 self.determine_base_image(build_type, &last_stage)
             };

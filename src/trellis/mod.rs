@@ -121,7 +121,10 @@ impl TrellisApp {
     }
 
     /// Create TrellisApp with custom executor for testing.
-    #[allow(dead_code)]
+    ///
+    /// This method enables dependency injection for integration tests,
+    /// allowing mock executors to be used in place of real system commands.
+    #[allow(dead_code)] // Used by integration tests in tests/ crate
     pub fn with_executor(cli: Cli, executor: Arc<dyn CommandExecutor>) -> Result<Self> {
         let command = cli.command.clone();
         let mut config = TrellisConfig::new(cli)?;
@@ -183,7 +186,10 @@ impl TrellisApp {
     }
 
     /// Run with custom user interaction for testing.
-    #[allow(dead_code)]
+    ///
+    /// This method enables dependency injection for integration tests,
+    /// allowing mock user interaction handlers for testing prompts.
+    #[doc(hidden)] // Not part of public API, but needed by integration tests
     pub fn run_with_user_interaction(
         &self,
         user_interaction: Arc<dyn UserInteraction>,
@@ -221,7 +227,6 @@ pub struct Trellis<'a> {
     builder: ContainerBuilder<'a>,
     cleaner: ImageCleaner<'a>,
     runner: ContainerRunner<'a>,
-    #[allow(dead_code)]
     executor: Arc<dyn CommandExecutor>,
     user_interaction: Arc<dyn UserInteraction>,
 }
@@ -294,7 +299,6 @@ impl<'a> Trellis<'a> {
                 &self.config.rootfs_stages,
                 "stage",
                 &self.config.rootfs_tag,
-                &self.config.stages_dir,
                 self.config,
                 &self.executor,
             )?;
@@ -335,7 +339,6 @@ impl<'a> Trellis<'a> {
                 &self.config.rootfs_stages,
                 "stage",
                 &self.config.rootfs_tag,
-                &self.config.stages_dir,
                 self.config,
                 &self.executor,
             )?;
