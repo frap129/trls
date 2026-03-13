@@ -208,7 +208,11 @@ impl TrellisConfig {
                 build_config.and_then(|b| b.podman_build_cache),
                 false,
             ),
-            auto_clean: cli.auto_clean || build_config.and_then(|b| b.auto_clean).unwrap_or(false),
+            auto_clean: BoolMerger::merge(
+                cli.auto_clean,
+                build_config.and_then(|b| b.auto_clean),
+                false,
+            ),
             pacman_cache: merge_option_config(
                 &cli.pacman_cache,
                 &Self::get_env_field(env_config, |e| &e.pacman_cache),

@@ -21,7 +21,7 @@ fn create_minimal_cli() -> Cli {
         },
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
-        auto_clean: false,
+        auto_clean: None,
         pacman_cache: None,
         aur_cache: None,
         stages_dir: None,

@@ -23,7 +23,7 @@ fn create_test_cli(
         },
         builder_tag,
         podman_build_cache: None,
-        auto_clean: false,
+        auto_clean: None,
         pacman_cache: None,
         aur_cache: None,
         stages_dir,

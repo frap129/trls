@@ -406,6 +406,12 @@ pub fn check_staleness(
 }
 
 /// Checks if an image exists in Podman.
+///
+/// # Returns
+///
+/// * `Ok(true)` if the image exists
+/// * `Ok(false)` if the image does not exist (podman succeeded but found no matching images)
+/// * `Err` if podman command failed (permission denied, podman not installed, etc.)
 fn check_image_exists(tag: &str, executor: &Arc<dyn CommandExecutor>) -> Result<bool> {
     let args = vec![
         "--filter".to_string(),
@@ -424,7 +430,8 @@ fn check_image_exists(tag: &str, executor: &Arc<dyn CommandExecutor>) -> Result<
         .context("Failed to query podman images")?;
 
     if !output.status.success() {
-        return Ok(false);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!("podman images failed for tag '{}': {}", tag, stderr.trim());
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);

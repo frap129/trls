@@ -231,6 +231,17 @@ pub struct Trellis<'a> {
     user_interaction: Arc<dyn UserInteraction>,
 }
 
+/// Result of resolving which stages to build, potentially from a resume checkpoint.
+///
+/// This struct encapsulates the outcome of checkpoint detection and stage resolution,
+/// providing a clear interface for the build process.
+struct ResolvedStages {
+    /// The stages to build (may be a subset if resuming).
+    stages: Vec<String>,
+    /// Base image override when resuming from a checkpoint.
+    base_image_override: Option<String>,
+}
+
 impl<'a> TrellisMessaging for Trellis<'a> {}
 
 impl<'a> Trellis<'a> {
@@ -246,6 +257,168 @@ impl<'a> Trellis<'a> {
             runner: ContainerRunner::new(config, Arc::clone(&executor)),
             executor,
             user_interaction,
+        }
+    }
+
+    /// Resolves which stages to build based on resume configuration.
+    ///
+    /// Handles three scenarios:
+    /// 1. `--resume-from <stage>` - Resume from a specific named stage
+    /// 2. `--resume` - Auto-detect the latest valid checkpoint
+    /// 3. No resume flags - Build all configured stages from scratch
+    ///
+    /// Returns `None` if all stages are already complete (nothing to build).
+    fn resolve_effective_stages(&self) -> Result<Option<ResolvedStages>> {
+        // --resume-from takes precedence over auto-detection --resume
+        if let Some(ref target_stage) = self.config.resume_from {
+            return self.resolve_from_specific_stage(target_stage);
+        }
+
+        if self.config.resume {
+            return self.resolve_from_auto_checkpoint();
+        }
+
+        // No resume flags: build all configured stages
+        Ok(Some(ResolvedStages {
+            stages: self.config.rootfs_stages.clone(),
+            base_image_override: None,
+        }))
+    }
+
+    /// Resolves stages when `--resume-from <stage>` is specified.
+    fn resolve_from_specific_stage(&self, target_stage: &str) -> Result<Option<ResolvedStages>> {
+        let checkpoint_status = resume::find_checkpoint_from_stage(
+            target_stage,
+            &self.config.rootfs_stages,
+            "stage",
+            &self.config.rootfs_tag,
+            self.config,
+            &self.executor,
+        )?;
+
+        match checkpoint_status {
+            resume::CheckpointStatus::Safe(checkpoint) => {
+                self.msg(&resume::format_resume_confirmation(
+                    &checkpoint,
+                    self.config.rootfs_stages.len(),
+                ));
+                if checkpoint.remaining_stages.is_empty() {
+                    self.msg("All stages already built. Nothing to do.");
+                    return Ok(None);
+                }
+                Ok(Some(ResolvedStages {
+                    stages: checkpoint.remaining_stages,
+                    base_image_override: Some(checkpoint.image_tag),
+                }))
+            }
+            resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
+                if self.config.force_resume {
+                    let reasons: Vec<String> =
+                        stale_stages.iter().map(|s| s.reason.clone()).collect();
+                    self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
+                    Ok(Some(ResolvedStages {
+                        stages: checkpoint.remaining_stages,
+                        base_image_override: Some(checkpoint.image_tag),
+                    }))
+                } else {
+                    let err = resume::ResumeError::Stale {
+                        checkpoint,
+                        stale_stages,
+                    };
+                    anyhow::bail!("{}", resume::format_resume_error(&err));
+                }
+            }
+            _ => unreachable!("find_checkpoint_from_stage only returns Safe or Stale"),
+        }
+    }
+
+    /// Resolves stages when `--resume` is specified (auto-detection).
+    fn resolve_from_auto_checkpoint(&self) -> Result<Option<ResolvedStages>> {
+        let status = resume::find_checkpoint(
+            &self.config.rootfs_stages,
+            "stage",
+            &self.config.rootfs_tag,
+            self.config,
+            &self.executor,
+        )?;
+
+        match status {
+            resume::CheckpointStatus::Safe(checkpoint) => {
+                self.msg(&resume::format_resume_confirmation(
+                    &checkpoint,
+                    self.config.rootfs_stages.len(),
+                ));
+                Ok(Some(ResolvedStages {
+                    stages: checkpoint.remaining_stages,
+                    base_image_override: Some(checkpoint.image_tag),
+                }))
+            }
+            resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
+                if self.config.force_resume {
+                    let reasons: Vec<String> =
+                        stale_stages.iter().map(|s| s.reason.clone()).collect();
+                    self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
+                    Ok(Some(ResolvedStages {
+                        stages: checkpoint.remaining_stages,
+                        base_image_override: Some(checkpoint.image_tag),
+                    }))
+                } else {
+                    let err = resume::ResumeError::Stale {
+                        checkpoint,
+                        stale_stages,
+                    };
+                    anyhow::bail!("{}", resume::format_resume_error(&err));
+                }
+            }
+            resume::CheckpointStatus::Ambiguous(reason) => {
+                self.handle_ambiguous_checkpoint(&reason)
+            }
+            resume::CheckpointStatus::NoCheckpoint => {
+                anyhow::bail!(
+                    "{}",
+                    resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
+                );
+            }
+        }
+    }
+
+    /// Handles ambiguous checkpoint state with optional force override.
+    fn handle_ambiguous_checkpoint(&self, reason: &str) -> Result<Option<ResolvedStages>> {
+        if self.config.force_resume {
+            // Per CONTEXT.md: all unsafe cases overrideable with explicit flag.
+            // For ambiguous state with force, find the latest completed stage
+            // (even non-consecutive) and resume from there.
+            let best_effort = resume::find_best_effort_checkpoint(
+                &self.config.rootfs_stages,
+                "stage",
+                &self.config.rootfs_tag,
+                &self.executor,
+            )?;
+            match best_effort {
+                Some(checkpoint) => {
+                    self.warning(&resume::format_force_resume_warning(
+                        &checkpoint,
+                        &[reason.to_string()],
+                    ));
+                    Ok(Some(ResolvedStages {
+                        stages: checkpoint.remaining_stages,
+                        base_image_override: Some(checkpoint.image_tag),
+                    }))
+                }
+                None => {
+                    anyhow::bail!(
+                        "{}",
+                        resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
+                    );
+                }
+            }
+        } else {
+            anyhow::bail!(
+                "{}",
+                resume::format_resume_error(&resume::ResumeError::Ambiguous {
+                    reason: reason.to_string()
+                })
+            );
         }
     }
 
@@ -288,135 +461,19 @@ impl<'a> Trellis<'a> {
             }
         }
 
-        // Resume checkpoint detection (only when --resume is passed)
-        let effective_stages: Vec<String>;
-        let base_image_override: Option<String>;
-
-        // --resume-from takes precedence over auto-detection --resume
-        if let Some(ref target_stage) = self.config.resume_from {
-            let checkpoint_status = resume::find_checkpoint_from_stage(
-                target_stage,
-                &self.config.rootfs_stages,
-                "stage",
-                &self.config.rootfs_tag,
-                self.config,
-                &self.executor,
-            )?;
-
-            match checkpoint_status {
-                resume::CheckpointStatus::Safe(checkpoint) => {
-                    self.msg(&resume::format_resume_confirmation(
-                        &checkpoint,
-                        self.config.rootfs_stages.len(),
-                    ));
-                    if !checkpoint.remaining_stages.is_empty() {
-                        base_image_override = Some(checkpoint.image_tag);
-                        effective_stages = checkpoint.remaining_stages;
-                    } else {
-                        self.msg("All stages already built. Nothing to do.");
-                        return Ok(());
-                    }
-                }
-                resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
-                    if self.config.force_resume {
-                        let reasons: Vec<String> =
-                            stale_stages.iter().map(|s| s.reason.clone()).collect();
-                        self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
-                        base_image_override = Some(checkpoint.image_tag);
-                        effective_stages = checkpoint.remaining_stages;
-                    } else {
-                        let err = resume::ResumeError::Stale {
-                            checkpoint,
-                            stale_stages,
-                        };
-                        anyhow::bail!("{}", resume::format_resume_error(&err));
-                    }
-                }
-                _ => unreachable!("find_checkpoint_from_stage only returns Safe or Stale"),
+        // Resolve which stages to build (handles resume logic)
+        let resolved = match self.resolve_effective_stages()? {
+            Some(r) => r,
+            None => {
+                // All stages already complete
+                self.cleaner.auto_clean()?;
+                return Ok(());
             }
-        } else if self.config.resume {
-            let status = resume::find_checkpoint(
-                &self.config.rootfs_stages,
-                "stage",
-                &self.config.rootfs_tag,
-                self.config,
-                &self.executor,
-            )?;
-
-            match status {
-                resume::CheckpointStatus::Safe(checkpoint) => {
-                    self.msg(&resume::format_resume_confirmation(
-                        &checkpoint,
-                        self.config.rootfs_stages.len(),
-                    ));
-                    base_image_override = Some(checkpoint.image_tag.clone());
-                    effective_stages = checkpoint.remaining_stages.clone();
-                }
-                resume::CheckpointStatus::Stale(checkpoint, stale_stages) => {
-                    if self.config.force_resume {
-                        let reasons: Vec<String> =
-                            stale_stages.iter().map(|s| s.reason.clone()).collect();
-                        self.warning(&resume::format_force_resume_warning(&checkpoint, &reasons));
-                        base_image_override = Some(checkpoint.image_tag.clone());
-                        effective_stages = checkpoint.remaining_stages.clone();
-                    } else {
-                        let err = resume::ResumeError::Stale {
-                            checkpoint,
-                            stale_stages,
-                        };
-                        anyhow::bail!("{}", resume::format_resume_error(&err));
-                    }
-                }
-                resume::CheckpointStatus::Ambiguous(reason) => {
-                    if self.config.force_resume {
-                        // Per CONTEXT.md: all unsafe cases overrideable with explicit flag.
-                        // For ambiguous state with force, find the latest completed stage
-                        // (even non-consecutive) and resume from there.
-                        let best_effort = resume::find_best_effort_checkpoint(
-                            &self.config.rootfs_stages,
-                            "stage",
-                            &self.config.rootfs_tag,
-                            &self.executor,
-                        )?;
-                        match best_effort {
-                            Some(checkpoint) => {
-                                self.warning(&resume::format_force_resume_warning(
-                                    &checkpoint,
-                                    &[reason],
-                                ));
-                                base_image_override = Some(checkpoint.image_tag.clone());
-                                effective_stages = checkpoint.remaining_stages.clone();
-                            }
-                            None => {
-                                anyhow::bail!(
-                                    "{}",
-                                    resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
-                                );
-                            }
-                        }
-                    } else {
-                        anyhow::bail!(
-                            "{}",
-                            resume::format_resume_error(&resume::ResumeError::Ambiguous { reason })
-                        );
-                    }
-                }
-                resume::CheckpointStatus::NoCheckpoint => {
-                    anyhow::bail!(
-                        "{}",
-                        resume::format_resume_error(&resume::ResumeError::NoCheckpoint)
-                    );
-                }
-            }
-        } else {
-            effective_stages = self.config.rootfs_stages.clone();
-            base_image_override = None;
-        }
+        };
 
         // Skip build if all stages are already complete (resume with nothing to do)
-        if effective_stages.is_empty() {
+        if resolved.stages.is_empty() {
             self.msg("All stages already complete, nothing to build");
-            // Auto-clean intermediate images if enabled
             self.cleaner.auto_clean()?;
             return Ok(());
         }
@@ -424,9 +481,9 @@ impl<'a> Trellis<'a> {
         self.builder.build_multistage_container(
             "stage",
             &self.config.rootfs_tag,
-            &effective_stages,
+            &resolved.stages,
             builder::BuildType::Rootfs,
-            base_image_override.as_deref(),
+            resolved.base_image_override.as_deref(),
         )?;
 
         self.msg("Rootfs container built successfully");

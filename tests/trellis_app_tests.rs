@@ -17,7 +17,7 @@ fn create_test_cli_with_command(command: Commands) -> Cli {
         command,
         builder_tag: Some("test-builder".to_string()),
         podman_build_cache: None,
-        auto_clean: false,
+        auto_clean: None,
         pacman_cache: None,
         aur_cache: None,
         stages_dir: None,
@@ -305,7 +305,7 @@ fn test_auto_clean_integration() {
         resume_from: None,
     });
     cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.auto_clean = true;
+    cli.auto_clean = Some(true);
 
     let executor = Arc::new(MockScenarios::multiple_images());
     let app = TrellisApp::with_executor(cli, executor).unwrap();

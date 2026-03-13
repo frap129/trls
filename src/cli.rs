@@ -19,7 +19,7 @@ pub struct Cli {
 
     /// Automatically clean intermediate images after successful builds
     #[arg(long)]
-    pub auto_clean: bool,
+    pub auto_clean: Option<bool>,
 
     /// Path to a persistent pacman package cache
     #[arg(long)]

@@ -211,8 +211,8 @@ impl<'a> ContainerBuilder<'a> {
 
             // For the first stage, use base_image_override if provided (resume case),
             // otherwise use rootfs_base; for subsequent stages, use the previous stage
-            let base_image = if i == 0 && base_image_override.is_some() {
-                format!("localhost/{}", base_image_override.unwrap())
+            let base_image = if let (0, Some(ref override_tag)) = (i, &base_image_override) {
+                format!("localhost/{}", override_tag)
             } else {
                 self.determine_base_image(build_type, &last_stage)
             };
