@@ -226,9 +226,17 @@ pub struct Trellis<'a> {
 /// This struct encapsulates the outcome of checkpoint detection and stage resolution,
 /// providing a clear interface for the build process.
 struct ResolvedStages {
-    /// The stages to build (may be a subset if resuming).
+    /// The stages to build, in order.
+    ///
+    /// When resuming, this contains only the remaining stages from the checkpoint forward.
+    /// For fresh builds, this contains all configured stages.
     stages: Vec<String>,
-    /// Base image override when resuming from a checkpoint.
+
+    /// Override for the base image of the first stage when resuming.
+    ///
+    /// When `Some`, the first stage should use this image tag (the checkpoint image)
+    /// instead of deriving the base image from `rootfs_base` or the previous stage.
+    /// When `None`, normal base image resolution applies.
     base_image_override: Option<String>,
 }
 
