@@ -91,8 +91,10 @@ pub mod resume {
         "Alternatively, use --resume-from=<stage> to resume from a specific stage";
 
     /// Displayed when --resume-from specifies a stage not in the build list.
+    /// Use with `format!()` — contains `{}` placeholder for stage name.
     pub const RESUME_FROM_STAGE_NOT_FOUND: &str = "Stage '{}' not found in the build stages list";
 
     /// Displayed when --resume-from specifies a stage that has no built image.
+    /// Use with `format!()` — contains `{}` placeholder for stage name.
     pub const RESUME_FROM_NO_IMAGE: &str = "Stage '{}' has no built image to resume from";
 }
