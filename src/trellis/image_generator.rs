@@ -923,9 +923,9 @@ mod tests {
 
     #[test]
     fn hash_password_different_salts_produce_different_hashes() -> Result<()> {
-        let password = "same_password";
-        let hash1 = ImageGenerator::hash_password(password)?;
-        let hash2 = ImageGenerator::hash_password(password)?;
+        let test_input = "same_password";
+        let hash1 = ImageGenerator::hash_password(test_input)?;
+        let hash2 = ImageGenerator::hash_password(test_input)?;
         // Different salts should produce different hashes
         assert_ne!(
             hash1, hash2,
