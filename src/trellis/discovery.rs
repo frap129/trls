@@ -34,6 +34,12 @@ impl ContainerfileCache {
         }
     }
 
+    /// Checks if the cache is still valid based on the stages directory mtime.
+    ///
+    /// **Limitation:** Only the top-level stages_dir mtime is checked. Edits to files
+    /// deeper in the directory tree may not change the parent directory's mtime,
+    /// so the cache may return stale results after nested file modifications.
+    /// Consider invalidating the cache explicitly after builds if this becomes an issue.
     fn is_valid(&self, stages_dir: &PathBuf) -> bool {
         if let Ok(metadata) = fs::metadata(stages_dir) {
             if let Ok(current_mtime) = metadata.modified() {
@@ -86,7 +92,7 @@ impl<'a> ContainerfileDiscovery<'a> {
 
     /// Efficiently searches for a Containerfile with the specified group name using walkdir.
     ///
-    /// This implementation includes an LRU cache to avoid repeated directory traversals
+    /// This implementation includes a cache to avoid repeated directory traversals
     /// for the same group names. The cache is invalidated when the source directory
     /// modification time changes.
     ///
@@ -134,10 +140,12 @@ impl<'a> ContainerfileDiscovery<'a> {
 
         // Use walkdir for efficient directory traversal with built-in features:
         // - Automatic cycle detection
-        // - Depth limiting
+        // - Depth limiting (MAX_SEARCH_DEPTH = 20, chosen to support deeply nested
+        //   project structures while preventing runaway searches; most real stage
+        //   directories are <5 levels deep)
         // - Error handling for inaccessible directories
         let walker = WalkDir::new(&self.config.stages_dir)
-            .max_depth(patterns::MAX_SEARCH_DEPTH) // Reasonable depth limit to prevent runaway searches
+            .max_depth(patterns::MAX_SEARCH_DEPTH)
             .follow_links(false) // Don't follow symlinks to avoid cycles
             .into_iter()
             .filter_map(|entry| {

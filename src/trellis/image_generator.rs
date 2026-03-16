@@ -83,7 +83,7 @@ pub fn resolve_image_tag(config: &TrellisConfig, cli_image: Option<&str>) -> Str
 
 /// Generates the default output path for a disk image based on the resolved image tag.
 ///
-/// The default filename is `./{image-name}-{YYYY-MM-DD}.img` where:
+/// The output filename follows the format `./{image-name}-{YYYY-MM-DD}.img` where:
 /// - `image-name` is extracted from the resolved tag (strips registry prefix and tag suffix)
 /// - `YYYY-MM-DD` is the current date
 ///
@@ -128,9 +128,19 @@ pub fn default_output_path(resolved_image_tag: &str) -> PathBuf {
     PathBuf::from(format!("./{}-{}.img", image_name, date_str))
 }
 
-/// EFI System Partition overhead for bootc GPT layout (1 GiB)
+/// EFI System Partition overhead for bootc GPT layout (1 GiB).
+///
+/// The bootc GPT disk layout reserves ~1 GiB for the EFI System Partition (ESP)
+/// and boot partition. This overhead must be added to the container image size
+/// when calculating total disk requirements.
 const ESP_OVERHEAD_BYTES: u64 = 1_073_741_824;
-/// Rootfs buffer to allow headroom beyond the container image size (0.5 GiB)
+
+/// Rootfs buffer to allow headroom beyond the container image size (0.5 GiB).
+///
+/// This buffer provides space for:
+/// - OS updates and package installations after deployment
+/// - Log files and temporary data
+/// - User data that exceeds the original container footprint
 const ROOTFS_BUFFER_BYTES: u64 = 536_870_912;
 
 /// Save device file permissions for later restoration.
@@ -451,8 +461,11 @@ impl<'a> ImageGenerator<'a> {
         let loop_device = String::from_utf8_lossy(&output.stdout).trim().to_string();
         self.msg(&format!("Created loopback device: {}", loop_device));
 
-        // The root partition is typically partition 3 (after EFI and boot)
-        // GPT disk layout from bootc: p1=EFI, p2=boot, p3=root
+        // The root partition is typically partition 3 in bootc's standard GPT layout:
+        // - p1: EFI System Partition (ESP)
+        // - p2: Boot partition (kernel, initramfs)
+        // - p3: Root filesystem
+        // See bootc documentation for disk layout details.
         let root_partition = format!("{}p3", loop_device);
 
         // Create a temporary mount point
@@ -590,7 +603,7 @@ impl<'a> ImageGenerator<'a> {
         let filename = output_path.file_name().context("Invalid output filename")?;
 
         // Ensure required filesystem tools exist in the image (mkfs.fat or mkfs.vfat)
-        let check_cmd = "which mkfs.fat || which mkfs.vfat".to_string();
+        let mkfs_check_script = "which mkfs.fat || which mkfs.vfat".to_string();
         let check_output = self.executor.execute(
             "podman",
             &[
@@ -599,7 +612,7 @@ impl<'a> ImageGenerator<'a> {
                 image_tag.to_string(),
                 "sh".to_string(),
                 "-c".to_string(),
-                check_cmd,
+                mkfs_check_script,
             ],
         )?;
         let stdout = String::from_utf8_lossy(&check_output.stdout);
@@ -654,17 +667,17 @@ impl<'a> ImageGenerator<'a> {
         // Use execute_with_dispatch for unified error enrichment.
         // The streaming path uses podman_run_passthrough to preserve the FD chain
         // for nested process communication (podman→bootc→mkfs).
-        let executor = Arc::clone(&self.executor);
-        let executor2 = Arc::clone(&self.executor);
-        let args1 = run_args.clone();
-        let args2 = run_args;
+        let captured_executor = Arc::clone(&self.executor);
+        let streaming_executor = Arc::clone(&self.executor);
+        let captured_args = run_args.clone();
+        let streaming_args = run_args;
 
         execute_with_dispatch(
             self.config.quiet,
             "bootc install",
             "Failed to install bootable system",
-            move || executor.podman_run(&args1),
-            move || executor2.podman_run_passthrough(&args2),
+            move || captured_executor.podman_run(&captured_args),
+            move || streaming_executor.podman_run_passthrough(&streaming_args),
         )?;
 
         Ok(())

@@ -117,7 +117,9 @@ pub fn find_checkpoint(
     }
 
     // Check for gaps (non-consecutive completion)
-    // A gap exists if we have a completed stage after a missing one
+    // A gap exists when: (1) at least one stage is missing, AND (2) a later stage
+    // is completed. This indicates partial/corrupted state where intermediate
+    // stages were skipped or deleted.
     if let Some(missing_idx) = first_missing_index {
         let completed_after_gap = completed_stages
             .iter()
