@@ -44,11 +44,11 @@ fn test_non_interactive_with_build_command() {
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     // Should fail because containerfiles are missing, but not hang on stdin
     cmd.assert()
@@ -67,11 +67,11 @@ fn test_non_interactive_non_root_build_builder_skips_prompt_and_warns() {
         .arg("--non-interactive")
         .arg("--config-path")
         .arg(&missing_config_path)
+        .arg("build-builder")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--builder-stages")
         .arg("base")
-        .arg("build-builder")
         .output()
         .unwrap();
 
@@ -95,12 +95,10 @@ fn test_non_interactive_non_root_build_builder_skips_prompt_and_warns() {
 /// Test that --non-interactive flag works with run command.
 #[test]
 fn test_non_interactive_with_run_command() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: run command only accepts --rootfs-tag, not --stages-dir
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("run")
         .arg("--")
         .arg("echo")
@@ -115,12 +113,10 @@ fn test_non_interactive_with_run_command() {
 /// Test that --non-interactive flag works with clean command.
 #[test]
 fn test_non_interactive_with_clean_command() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: clean command accepts no build-specific args
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("clean");
 
     let output = cmd.output().unwrap();
@@ -135,9 +131,9 @@ fn test_non_interactive_with_update_command() {
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
+        .arg("update")
         .arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("update");
+        .arg(temp_dir.path());
 
     // Should fail because stages/containerfiles are missing, but not hang on stdin
     cmd.assert().failure().stderr(
@@ -164,9 +160,9 @@ fn test_build_builder_no_stages() {
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
     // Don't override builder-stages, so it should use empty default when no config
-    cmd.arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("build-builder");
+    cmd.arg("build-builder")
+        .arg("--stages-dir")
+        .arg(temp_dir.path());
 
     // The error will depend on whether system config exists
     // If system config has stages, it will try to find containerfiles
@@ -183,7 +179,7 @@ fn test_build_no_stages() {
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
     // Don't override rootfs-stages, so it should use empty default when no config
-    cmd.arg("--stages-dir").arg(temp_dir.path()).arg("build");
+    cmd.arg("build").arg("--stages-dir").arg(temp_dir.path());
 
     // The error will depend on whether system config exists
     cmd.assert().failure().stderr(
@@ -198,11 +194,11 @@ fn test_build_builder_with_missing_containerfile() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir")
+    cmd.arg("build-builder")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--builder-stages")
-        .arg("base")
-        .arg("build-builder");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -215,11 +211,11 @@ fn test_build_with_missing_containerfile() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -229,12 +225,9 @@ fn test_build_with_missing_containerfile() {
 #[test]
 fn test_clean_command() {
     // Test that clean command runs and provides appropriate output
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path());
-    cmd.arg("clean");
+    // Note: clean command accepts no build-specific args
+    cmd.arg("--skip-root-check").arg("clean");
 
     let output = cmd.output().unwrap();
     let stdout_str = String::from_utf8_lossy(&output.stdout);
@@ -253,29 +246,22 @@ fn test_clean_command() {
 
 #[test]
 fn test_clean_command_with_custom_tags() {
-    // Test that clean command works with custom tags
-    let temp_dir = TempDir::new().unwrap();
+    // Test that clean command works (no build-specific tags accepted after migration)
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path());
-    cmd.arg("--builder-tag")
-        .arg("custom-builder")
-        .arg("--rootfs-tag")
-        .arg("custom-rootfs")
-        .arg("clean");
+    // Note: clean command accepts no build-specific args (--builder-tag, --rootfs-tag)
+    cmd.arg("--skip-root-check").arg("clean");
 
     let output = cmd.output().unwrap();
     let stdout_str = String::from_utf8_lossy(&output.stdout);
     let stderr_str = String::from_utf8_lossy(&output.stderr);
 
-    // Should still show trls-specific cleaning behavior regardless of custom tags
+    // Should still show trls-specific cleaning behavior
     assert!(
         stdout_str.contains("Cleaning trls-generated images")
             || stderr_str.contains("Failed to list podman images")
             || stderr_str.contains("Failed to execute podman")
             || stdout_str.contains("No trls-generated images found to clean"),
-        "Expected clean command to work with custom tags, got stdout: '{stdout_str}', stderr: '{stderr_str}'"
+        "Expected clean command to work, got stdout: '{stdout_str}', stderr: '{stderr_str}'"
     );
 }
 
@@ -285,13 +271,13 @@ fn test_config_override_builder_tag() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--builder-tag")
+    cmd.arg("build-builder")
+        .arg("--builder-tag")
         .arg("custom-builder")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--builder-stages")
-        .arg("base")
-        .arg("build-builder");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -304,13 +290,13 @@ fn test_config_override_rootfs_tag() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--rootfs-tag")
+    cmd.arg("build")
+        .arg("--rootfs-tag")
         .arg("custom-rootfs")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -334,7 +320,7 @@ fn test_update_command() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir").arg(temp_dir.path()).arg("update");
+    cmd.arg("update").arg("--stages-dir").arg(temp_dir.path());
 
     // This will likely fail since we don't have stages defined, but it tests the command
     cmd.assert().failure().stderr(
@@ -349,11 +335,11 @@ fn test_multiple_stages() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base,tools,final")
-        .arg("build");
+        .arg("base,tools,final");
 
     cmd.assert()
         .failure()
@@ -366,13 +352,13 @@ fn test_extra_contexts() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--extra-contexts")
         .arg("mycontext=/path/to/context")
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -385,13 +371,13 @@ fn test_extra_mounts() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check");
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--extra-mounts")
         .arg("/tmp,/var/tmp")
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     cmd.assert()
         .failure()
@@ -405,13 +391,9 @@ fn test_extra_mounts() {
 /// Test that --dry-run flag is accepted by the clean subcommand.
 #[test]
 fn test_clean_dry_run_flag_accepted() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("clean")
-        .arg("--dry-run");
+    // Note: clean command accepts no build-specific args
+    cmd.arg("--skip-root-check").arg("clean").arg("--dry-run");
 
     // The command should execute without clap rejecting the flag.
     // It may fail due to missing podman, but the key assertion is
@@ -429,14 +411,12 @@ fn test_clean_dry_run_flag_accepted() {
 /// Test that --dry-run and --non-interactive work together.
 #[test]
 fn test_clean_dry_run_with_non_interactive() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     // --non-interactive and --skip-root-check are root CLI flags (before subcommand)
     // --dry-run is a Clean subcommand flag (after subcommand)
+    // Note: clean command accepts no build-specific args
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("clean")
         .arg("--dry-run");
 
@@ -472,12 +452,10 @@ fn test_clean_help_shows_dry_run() {
 fn test_clean_non_interactive_does_not_hang() {
     use std::time::Duration;
 
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: clean command accepts no build-specific args
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("clean");
 
     // Use timeout to verify the process completes without hanging
@@ -505,11 +483,11 @@ fn test_build_resume_flag_accepted() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("build")
         .arg("--resume");
 
     // The command should fail because no images exist, but CLI parsing should succeed
@@ -529,11 +507,11 @@ fn test_build_force_resume_flag_accepted() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("build")
         .arg("--force-resume");
 
     let output = cmd.output().unwrap();
@@ -552,11 +530,11 @@ fn test_build_resume_without_force_resume() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("build")
         .arg("--resume");
 
     // Should fail because no completed stages exist and we're not forcing
@@ -593,11 +571,11 @@ fn test_build_resume_and_force_resume_together() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("build")
         .arg("--resume")
         .arg("--force-resume");
 
@@ -626,11 +604,11 @@ fn test_non_interactive_with_resume() {
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--non-interactive")
         .arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("build")
         .arg("--resume");
 
     // Should fail but not hang waiting for stdin
@@ -656,11 +634,11 @@ fn test_update_resume_flag_accepted() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("update")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("update")
         .arg("--resume");
 
     let output = cmd.output().unwrap();
@@ -679,11 +657,11 @@ fn test_update_force_resume_flag_accepted() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("update")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("update")
         .arg("--force-resume");
 
     let output = cmd.output().unwrap();
@@ -714,11 +692,11 @@ fn test_update_both_resume_flags_accepted() {
     let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("update")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
-        .arg("update")
         .arg("--resume")
         .arg("--force-resume");
 
@@ -746,13 +724,9 @@ fn test_update_both_resume_flags_accepted() {
 /// Test that --build flag is accepted as a boolean (no value).
 #[test]
 fn test_image_build_flag_is_boolean() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("image")
-        .arg("--build");
+    // Note: image command has its own args, not shared build args
+    cmd.arg("--skip-root-check").arg("image").arg("--build");
 
     let output = cmd.output().unwrap();
     let stderr_str = String::from_utf8_lossy(&output.stderr);
@@ -771,11 +745,9 @@ fn test_image_build_flag_is_boolean() {
 /// Test that --image flag takes a container tag value.
 #[test]
 fn test_image_image_flag_takes_tag() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: image command has its own args, not shared build args
     cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("image")
         .arg("--image")
         .arg("localhost/my-image:latest");
@@ -793,11 +765,9 @@ fn test_image_image_flag_takes_tag() {
 /// Test that --output flag takes a path value.
 #[test]
 fn test_image_output_flag_takes_path() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: image command has its own args, not shared build args
     cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("image")
         .arg("--output")
         .arg("/tmp/disk.img");
@@ -815,12 +785,9 @@ fn test_image_output_flag_takes_path() {
 /// Test that --output defaults to None when not provided (no default_value).
 #[test]
 fn test_image_output_defaults_to_none() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("image");
+    // Note: image command has its own args, not shared build args
+    cmd.arg("--skip-root-check").arg("image");
 
     let output = cmd.output().unwrap();
     let stderr_str = String::from_utf8_lossy(&output.stderr);
@@ -836,11 +803,9 @@ fn test_image_output_defaults_to_none() {
 /// Test that all image args work together.
 #[test]
 fn test_image_all_args_together() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
+    // Note: image command has its own args, not shared build args
     cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("image")
         .arg("--build")
         .arg("--image")
@@ -889,13 +854,11 @@ fn test_image_help_shows_correct_flags() {
 /// Test that --build followed by another value treats that value as separate (not as build's arg).
 #[test]
 fn test_image_build_flag_does_not_consume_next_value() {
-    let temp_dir = TempDir::new().unwrap();
     let mut cmd = Command::cargo_bin("trls").unwrap();
     // If --build is a boolean, the next arg should be treated as something else
     // (e.g., positional or error), not as --build's value
+    // Note: image command has its own args, not shared build args
     cmd.arg("--skip-root-check")
-        .arg("--stages-dir")
-        .arg(temp_dir.path())
         .arg("image")
         .arg("--build")
         .arg("--image") // This should be recognized as a separate flag

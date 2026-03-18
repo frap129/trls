@@ -77,11 +77,11 @@ fn test_build_with_flat_containerfiles() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     // This will fail because we don't have podman in test environment,
     // but it should find the Containerfile
@@ -99,11 +99,11 @@ fn test_build_with_nested_containerfiles() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     // This will fail because we don't have podman in test environment,
     // but it should find the nested Containerfile
@@ -134,11 +134,11 @@ RUN echo "Stage 2"
     .unwrap();
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("multi:stage1,multi:stage2")
-        .arg("build");
+        .arg("multi:stage1,multi:stage2");
 
     let output = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -156,15 +156,15 @@ fn test_cache_directory_creation() {
     let aur_cache = temp_dir.path().join("aur-cache");
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--stages-dir")
+    cmd.arg("build")
+        .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--pacman-cache")
         .arg(&pacman_cache)
         .arg("--aur-cache")
         .arg(&aur_cache)
         .arg("--rootfs-stages")
-        .arg("base")
-        .arg("build");
+        .arg("base");
 
     let _output = cmd.output().unwrap();
 
@@ -179,11 +179,11 @@ fn test_error_handling_with_invalid_stage() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
-        .arg("nonexistent")
-        .arg("build");
+        .arg("nonexistent");
 
     cmd.assert()
         .failure()
@@ -197,13 +197,13 @@ fn test_rootfs_base_cli_argument() {
 
     let mut cmd = Command::cargo_bin("trls").unwrap();
     cmd.arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("base")
         .arg("--rootfs-base")
-        .arg("alpine:latest")
-        .arg("build");
+        .arg("alpine:latest");
 
     let output = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -216,8 +216,9 @@ fn test_rootfs_base_cli_argument() {
 
 #[test]
 fn test_rootfs_base_help_text() {
+    // After CLI restructuring, --rootfs-base is on the build subcommand, not top-level
     let mut cmd = Command::cargo_bin("trls").unwrap();
-    cmd.arg("--help");
+    cmd.arg("build").arg("--help");
 
     cmd.assert()
         .success()
@@ -248,9 +249,9 @@ aur_cache = "/tmp/aur-cache"
     cmd.arg("--skip-root-check")
         .arg("--config-path")
         .arg(&config_path)
+        .arg("build")
         .arg("--stages-dir")
-        .arg(temp_dir.path())
-        .arg("build");
+        .arg(temp_dir.path());
 
     let output = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -283,11 +284,11 @@ aur_cache = "/tmp/aur-cache"
     cmd.arg("--skip-root-check")
         .arg("--config-path")
         .arg(&config_path)
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-base")
-        .arg("alpine:edge") // CLI should override config file
-        .arg("build");
+        .arg("alpine:edge"); // CLI should override config file
 
     let output = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);

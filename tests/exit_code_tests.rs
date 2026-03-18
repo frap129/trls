@@ -36,11 +36,11 @@ fn test_build_with_missing_stages_exits_nonzero() {
 
     trls_cmd()
         .arg("--skip-root-check")
+        .arg("build")
         .arg("--stages-dir")
         .arg(temp_dir.path())
         .arg("--rootfs-stages")
         .arg("nonexistent")
-        .arg("build")
         .assert()
         .failure()
         .code(1)
