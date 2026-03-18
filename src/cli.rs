@@ -1,17 +1,18 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
-#[derive(Parser)]
-#[command(name = "trellis")]
-#[command(about = "A container build system for multi-stage builds")]
-#[command(long_about = None)]
-pub struct Cli {
-    #[command(subcommand)]
-    pub command: Commands,
-
+/// Shared build arguments used by Build, Update, and BuildBuilder commands.
+///
+/// Contains the 9 build-specific arguments that control container build behavior.
+#[derive(Args, Debug, Clone, Default)]
+pub struct SharedBuildArgs {
     /// Name of the tag to use for the pacstrap container
     #[arg(long)]
     pub builder_tag: Option<String>,
+
+    /// A comma delimited list of the builder image stages to build
+    #[arg(long, value_delimiter = ',')]
+    pub builder_stages: Vec<String>,
 
     /// Enable/Disable podman build cache
     #[arg(long)]
@@ -40,22 +41,39 @@ pub struct Cli {
     /// A comma delimited list of directories or files to be bind mounted
     #[arg(long, value_delimiter = ',')]
     pub extra_mounts: Vec<PathBuf>,
+}
 
-    /// A comma delimited list of the image stages to build
-    #[arg(long, value_delimiter = ',')]
-    pub rootfs_stages: Vec<String>,
-
+/// Rootfs-specific build arguments used by Build and Update commands.
+///
+/// Contains arguments that control rootfs container build behavior.
+#[derive(Args, Debug, Clone, Default)]
+pub struct RootfsBuildArgs {
     /// Base image for the first stage of the rootfs build
     #[arg(long)]
     pub rootfs_base: Option<String>,
 
+    /// A comma delimited list of the image stages to build
+    #[arg(long, value_delimiter = ',')]
+    pub rootfs_stages: Vec<String>,
+}
+
+/// Rootfs tag argument used by Build, Update, Run, and Image commands.
+///
+/// Contains the rootfs tag argument for operations that reference the rootfs container.
+#[derive(Args, Debug, Clone, Default)]
+pub struct RootfsTagArgs {
     /// Name of the tag to use for the rootfs container
     #[arg(long)]
     pub rootfs_tag: Option<String>,
+}
 
-    /// A comma delimited list of the builder image stages to build
-    #[arg(long, value_delimiter = ',')]
-    pub builder_stages: Vec<String>,
+#[derive(Parser)]
+#[command(name = "trellis")]
+#[command(about = "A container build system for multi-stage builds")]
+#[command(long_about = None)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
 
     /// Suppress output from wrapped commands (podman, bootc)
     #[arg(short, long)]
@@ -77,7 +95,10 @@ pub struct Cli {
 #[derive(Subcommand, Clone, Debug)]
 pub enum Commands {
     /// (Re-)Build pacstrap container that's used by the other commands
-    BuildBuilder,
+    BuildBuilder {
+        #[command(flatten)]
+        build_args: SharedBuildArgs,
+    },
     /// Build all requested stages from files in --stages-dir
     Build {
         /// Resume a previously failed or interrupted build from the latest valid checkpoint
@@ -89,6 +110,12 @@ pub enum Commands {
         /// Resume from a specific named stage instead of auto-detecting
         #[arg(long, value_name = "STAGE")]
         resume_from: Option<String>,
+        #[command(flatten)]
+        build_args: SharedBuildArgs,
+        #[command(flatten)]
+        rootfs_args: RootfsBuildArgs,
+        #[command(flatten)]
+        tag_args: RootfsTagArgs,
     },
     /// Remove unused container images
     Clean {
@@ -97,7 +124,11 @@ pub enum Commands {
         dry_run: bool,
     },
     /// Run cmd in the latest --rootfs-tag container
-    Run { args: Vec<String> },
+    Run {
+        #[command(flatten)]
+        tag_args: RootfsTagArgs,
+        args: Vec<String>,
+    },
     /// A macro command that runs build and bootc upgrade
     Update {
         /// Resume a previously failed or interrupted build from the latest valid checkpoint
@@ -109,6 +140,12 @@ pub enum Commands {
         /// Resume from a specific named stage instead of auto-detecting
         #[arg(long, value_name = "STAGE")]
         resume_from: Option<String>,
+        #[command(flatten)]
+        build_args: SharedBuildArgs,
+        #[command(flatten)]
+        rootfs_args: RootfsBuildArgs,
+        #[command(flatten)]
+        tag_args: RootfsTagArgs,
     },
     /// Generate a bootable disk image from a built container
     Image {
@@ -135,5 +172,8 @@ pub enum Commands {
         /// Root password to set in the generated image
         #[arg(long)]
         root_password: Option<String>,
+
+        #[command(flatten)]
+        tag_args: RootfsTagArgs,
     },
 }
