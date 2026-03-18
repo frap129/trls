@@ -5,17 +5,19 @@
 mod common;
 
 use common::mocks::*;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tempfile::TempDir;
 use trellis::{
-    cli::{Cli, Commands},
+    cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
     TrellisApp,
 };
 
-fn create_test_cli_with_command(command: Commands) -> Cli {
-    Cli {
-        command,
+/// Creates a SharedBuildArgs with sensible test defaults.
+fn create_default_shared_build_args() -> SharedBuildArgs {
+    SharedBuildArgs {
         builder_tag: Some("test-builder".to_string()),
+        builder_stages: vec!["base".to_string()],
         podman_build_cache: None,
         auto_clean: None,
         pacman_cache: None,
@@ -23,10 +25,40 @@ fn create_test_cli_with_command(command: Commands) -> Cli {
         stages_dir: None,
         extra_contexts: vec![],
         extra_mounts: vec![],
-        rootfs_stages: vec!["base".to_string()],
+    }
+}
+
+/// Creates a RootfsBuildArgs with sensible test defaults.
+fn create_default_rootfs_build_args() -> RootfsBuildArgs {
+    RootfsBuildArgs {
         rootfs_base: Some("scratch".to_string()),
+        rootfs_stages: vec!["base".to_string()],
+    }
+}
+
+/// Creates a RootfsTagArgs with sensible test defaults.
+fn create_default_rootfs_tag_args() -> RootfsTagArgs {
+    RootfsTagArgs {
         rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec!["base".to_string()],
+    }
+}
+
+/// Creates a default Build command with test defaults.
+fn create_default_build_command() -> Commands {
+    Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: create_default_shared_build_args(),
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    }
+}
+
+/// Creates a Cli with slimmed 5-field form containing the given command.
+fn create_test_cli_with_command(command: Commands) -> Cli {
+    Cli {
+        command,
         quiet: false,
         config_path: None,
         skip_root_check: false,
@@ -34,15 +66,24 @@ fn create_test_cli_with_command(command: Commands) -> Cli {
     }
 }
 
+/// Helper to set stages_dir in a Commands variant.
+fn set_stages_dir(command: &mut Commands, dir: PathBuf) {
+    match command {
+        Commands::Build { build_args, .. }
+        | Commands::Update { build_args, .. }
+        | Commands::BuildBuilder { build_args } => {
+            build_args.stages_dir = Some(dir);
+        }
+        Commands::Clean { .. } | Commands::Run { .. } | Commands::Image { .. } => {}
+    }
+}
+
 #[test]
 fn test_trellis_app_creation_success() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
     let app = TrellisApp::new(cli);
     assert!(app.is_ok());
 }
@@ -50,12 +91,9 @@ fn test_trellis_app_creation_success() {
 #[test]
 fn test_trellis_app_with_custom_executor() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor);
     assert!(app.is_ok());
@@ -66,12 +104,9 @@ fn test_build_command_execution() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -85,8 +120,11 @@ fn test_build_builder_command_execution() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::BuildBuilder);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = Commands::BuildBuilder {
+        build_args: create_default_shared_build_args(),
+    };
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -99,10 +137,11 @@ fn test_build_builder_command_execution() {
 fn test_run_command_execution() {
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Run {
+    let command = Commands::Run {
+        tag_args: create_default_rootfs_tag_args(),
         args: vec!["echo".to_string(), "hello".to_string()],
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let user_interaction = Arc::new(MockUserInteractionScenarios::never_called());
@@ -119,11 +158,9 @@ fn test_clean_command_execution() {
     let temp_config_path = temp_config_dir.path().join("trellis.toml");
     std::fs::write(&temp_config_path, "# Empty test config").unwrap();
 
-    let temp_dir = TempDir::new().unwrap();
-
-    let mut cli = create_test_cli_with_command(Commands::Clean { dry_run: false });
+    let command = Commands::Clean { dry_run: false };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let executor = Arc::new(MockScenarios::multiple_images());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -137,12 +174,16 @@ fn test_update_command_execution() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let mut command = Commands::Update {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+        build_args: create_default_shared_build_args(),
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -160,14 +201,22 @@ fn test_build_with_empty_stages_fails() {
 
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![], // Empty stages should fail
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec![]; // Empty stages should fail
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -189,10 +238,16 @@ fn test_build_builder_with_empty_stages_fails() {
 
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::BuildBuilder);
+    let command = Commands::BuildBuilder {
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![], // Empty stages should fail
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
+        },
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.builder_stages = vec![]; // Empty stages should fail
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -210,12 +265,9 @@ fn test_build_with_command_failure() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::build_failures());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -234,13 +286,10 @@ fn test_build_with_missing_containerfiles() {
     let temp_dir = TempDir::new().unwrap();
     // Don't create any containerfiles
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -255,14 +304,23 @@ fn test_build_with_missing_containerfiles() {
 fn test_configuration_validation_integration() {
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    // Create a Build command where builder_tag equals rootfs_tag - should fail validation
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.builder_tag = Some("test-rootfs".to_string()); // Same as rootfs_tag - should fail validation
-    cli.rootfs_tag = Some("test-rootfs".to_string());
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-rootfs".to_string()), // Same as rootfs_tag
+            builder_stages: vec!["base".to_string()],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()), // Same as builder_tag
+        },
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let result = TrellisApp::with_executor(cli, executor);
@@ -279,13 +337,21 @@ fn test_multi_stage_build_success() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -299,13 +365,19 @@ fn test_auto_clean_integration() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.auto_clean = Some(true);
+        build_args: SharedBuildArgs {
+            auto_clean: Some(true),
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::multiple_images());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -327,15 +399,21 @@ fn test_cache_configuration_applied() {
     let pacman_cache = temp_dir.path().join("pacman");
     let aur_cache = temp_dir.path().join("aur");
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
+        build_args: SharedBuildArgs {
+            pacman_cache: Some(pacman_cache),
+            aur_cache: Some(aur_cache),
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.pacman_cache = Some(pacman_cache.clone());
-    cli.aur_cache = Some(aur_cache.clone());
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -349,14 +427,20 @@ fn test_extra_contexts_and_mounts() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.extra_contexts = vec!["context1=/tmp".to_string()];
-    cli.extra_mounts = vec!["mount1=/opt".to_string().into()];
+        build_args: SharedBuildArgs {
+            extra_contexts: vec!["context1=/tmp".to_string()],
+            extra_mounts: vec!["mount1=/opt".to_string().into()],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -370,13 +454,21 @@ fn test_custom_rootfs_base() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_base = Some("fedora:39".to_string());
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("fedora:39".to_string()),
+            rootfs_stages: vec!["base".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -395,13 +487,10 @@ fn test_build_command_with_quiet_flag() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
-        resume: false,
-        force_resume: false,
-        resume_from: None,
-    });
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true; // Test CLI quiet flag
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -441,9 +530,14 @@ fn test_build_builder_command_with_quiet_flag() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::BuildBuilder);
+    let command = Commands::BuildBuilder {
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true;
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -480,13 +574,12 @@ fn test_run_command_with_quiet_flag() {
     let temp_config_path = temp_config_dir.path().join("trellis.toml");
     std::fs::write(&temp_config_path, "# Empty test config").unwrap();
 
-    let temp_dir = TempDir::new().unwrap();
-
-    let mut cli = create_test_cli_with_command(Commands::Run {
+    let command = Commands::Run {
+        tag_args: create_default_rootfs_tag_args(),
         args: vec!["echo".to_string(), "hello".to_string()],
-    });
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true;
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -515,13 +608,19 @@ fn test_update_command_with_quiet_flag() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let mut cli = create_test_cli_with_command(command);
     cli.config_path = Some(temp_config_path);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
     cli.quiet = true;
 
     let mut mock_executor = MockCommandExecutor::new();
@@ -573,13 +672,21 @@ fn test_build_resume_no_checkpoint_fails() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: no images exist
     let mut mock_executor = MockCommandExecutor::new();
@@ -623,13 +730,21 @@ fn test_build_without_resume_runs_all_stages() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     let executor = Arc::new(MockScenarios::all_success());
     let app = TrellisApp::with_executor(cli, executor).unwrap();
@@ -643,13 +758,21 @@ fn test_build_resume_skips_completed_stages() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base and tools have images, final does not
     let mut mock_executor = MockCommandExecutor::new();
@@ -710,18 +833,26 @@ fn test_build_resume_ambiguous_state_fails() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec![
-        "base".to_string(),
-        "tools".to_string(),
-        "network".to_string(),
-        "final".to_string(),
-    ];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![
+                "base".to_string(),
+                "tools".to_string(),
+                "network".to_string(),
+                "final".to_string(),
+            ],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base and network exist, but tools is missing (gap)
     let mut mock_executor = MockCommandExecutor::new();
@@ -769,13 +900,21 @@ fn test_build_resume_stale_checkpoint_blocks_without_force() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: false, // Stale checkpoint should block
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: all images exist
     let mut mock_executor = MockCommandExecutor::new();
@@ -852,13 +991,21 @@ fn test_build_resume_stale_checkpoint_proceeds_with_force() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: true, // Should proceed despite staleness
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base image exists, tools does not
     let mut mock_executor = MockCommandExecutor::new();
@@ -927,18 +1074,26 @@ fn test_build_resume_force_overrides_ambiguous() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools", "network", "final"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: true,
         force_resume: true, // Force override
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec![
-        "base".to_string(),
-        "tools".to_string(),
-        "network".to_string(),
-        "final".to_string(),
-    ];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![
+                "base".to_string(),
+                "tools".to_string(),
+                "network".to_string(),
+                "final".to_string(),
+            ],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base and network exist, but tools is missing (gap)
     // force_resume should find best-effort checkpoint (network) and resume
@@ -995,13 +1150,21 @@ fn test_update_resume_no_checkpoint_fails() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: builder exists but no stage images exist
     let mut mock_executor = MockCommandExecutor::new();
@@ -1050,13 +1213,21 @@ fn test_update_resume_success_then_bootc_upgrade() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base image exists, tools does not (resume from base, build tools)
     let mut mock_executor = MockCommandExecutor::new();
@@ -1133,13 +1304,21 @@ fn test_update_resume_build_fails_no_bootc() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: true,
         force_resume: false,
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base image exists (checkpoint found)
     let mut mock_executor = MockCommandExecutor::new();
@@ -1200,13 +1379,21 @@ fn test_update_force_resume_accepted() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base", "tools"]);
 
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: true,
         force_resume: true, // Force resume to override stale checkpoint
         resume_from: None,
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Mock: base image exists but is stale
     let mut mock_executor = MockCommandExecutor::new();
@@ -1357,13 +1544,21 @@ fn test_build_resume_from_valid_stage() {
     .unwrap();
 
     // Setup CLI with --resume-from=base
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: Some("base".to_string()),
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string(), "final".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Create executor that shows base image exists
     let mut mock = MockCommandExecutor::new();
@@ -1394,13 +1589,21 @@ fn test_build_resume_from_nonexistent_stage_fails() {
     .unwrap();
 
     // Setup CLI with --resume-from pointing to nonexistent stage
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: Some("nonexistent".to_string()),
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Create mock executor with builder image present
     let mut mock = MockCommandExecutor::new();
@@ -1446,13 +1649,21 @@ fn test_build_resume_from_no_image_fails() {
     .unwrap();
 
     // Setup CLI with --resume-from=tools (but no image exists)
-    let mut cli = create_test_cli_with_command(Commands::Build {
+    let command = Commands::Build {
         resume: false,
         force_resume: false,
         resume_from: Some("tools".to_string()),
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Create executor where builder exists but stage images don't
     let mut mock = MockCommandExecutor::new();
@@ -1499,13 +1710,21 @@ fn test_update_resume_from_valid_stage() {
     .unwrap();
 
     // Setup CLI with --resume-from=base for update command
-    let mut cli = create_test_cli_with_command(Commands::Update {
+    let command = Commands::Update {
         resume: false,
         force_resume: false,
         resume_from: Some("base".to_string()),
-    });
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
-    cli.rootfs_stages = vec!["base".to_string(), "tools".to_string()];
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "tools".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli_with_command(command);
 
     // Create executor that shows base image exists
     let mut mock = MockCommandExecutor::new();
