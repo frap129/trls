@@ -2,7 +2,6 @@ mod common;
 
 use common::*;
 use std::fs;
-use std::path::PathBuf;
 use tempfile::TempDir;
 use trellis::{
     cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
@@ -51,18 +50,6 @@ fn create_minimal_cli(command: Commands) -> Cli {
         config_path: None,
         skip_root_check: false,
         non_interactive: false,
-    }
-}
-
-/// Helper to set stages_dir in a Commands variant.
-fn set_stages_dir(command: &mut Commands, dir: PathBuf) {
-    match command {
-        Commands::Build { build_args, .. }
-        | Commands::Update { build_args, .. }
-        | Commands::BuildBuilder { build_args } => {
-            build_args.stages_dir = Some(dir);
-        }
-        Commands::Clean { .. } | Commands::Run { .. } | Commands::Image { .. } => {}
     }
 }
 

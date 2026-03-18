@@ -1069,7 +1069,7 @@ fn test_non_interactive_mode_auto_builds_builder() {
 /// Test that dry_run defaults to false when creating TrellisConfig.
 #[test]
 fn test_dry_run_defaults_to_false() {
-    let temp_dir = TempDir::new().unwrap();
+    let _temp_dir = TempDir::new().unwrap();
 
     let command = Commands::Clean { dry_run: false };
     let cli = create_test_cli(command);
@@ -1085,7 +1085,7 @@ fn test_dry_run_defaults_to_false() {
 /// This simulates the extraction logic used in TrellisApp::new().
 #[test]
 fn test_dry_run_propagates_from_clean_command() {
-    let temp_dir = TempDir::new().unwrap();
+    let _temp_dir = TempDir::new().unwrap();
 
     // Create config (dry_run defaults to false initially)
     let command = Commands::Clean { dry_run: false };

@@ -135,7 +135,7 @@ fn test_build_builder_command_execution() {
 
 #[test]
 fn test_run_command_execution() {
-    let temp_dir = TempDir::new().unwrap();
+    let _temp_dir = TempDir::new().unwrap();
 
     let command = Commands::Run {
         tag_args: create_default_rootfs_tag_args(),

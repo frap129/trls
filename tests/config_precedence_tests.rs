@@ -4,7 +4,6 @@
 //! CLI args > config file > defaults.
 
 use std::fs;
-use std::path::PathBuf;
 use tempfile::TempDir;
 use trellis::cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs};
 use trellis::config::TrellisConfig;
