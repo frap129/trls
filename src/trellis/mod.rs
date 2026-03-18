@@ -137,6 +137,7 @@ impl TrellisApp {
                 resume,
                 force_resume,
                 resume_from,
+                ..
             } => {
                 config.resume = *resume;
                 config.force_resume = *force_resume;
@@ -150,6 +151,7 @@ impl TrellisApp {
                 resume,
                 force_resume,
                 resume_from,
+                ..
             } => {
                 config.resume = *resume;
                 config.force_resume = *force_resume;
@@ -187,9 +189,9 @@ impl TrellisApp {
         let trellis = Trellis::new(&self.config, Arc::clone(&self.executor), user_interaction);
 
         match &self.command {
-            Commands::BuildBuilder => trellis.build_builder_container(),
+            Commands::BuildBuilder { .. } => trellis.build_builder_container(),
             Commands::Build { .. } => trellis.build_rootfs_container(),
-            Commands::Run { args } => trellis.run_rootfs_container(args),
+            Commands::Run { args, .. } => trellis.run_rootfs_container(args),
             Commands::Clean { .. } => trellis.clean(),
             Commands::Update { .. } => trellis.update(),
             Commands::Image {
@@ -199,6 +201,7 @@ impl TrellisApp {
                 filesystem,
                 size,
                 root_password,
+                ..
             } => trellis.generate_bootable_image(
                 *build,
                 image.as_deref(),

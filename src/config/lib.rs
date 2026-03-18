@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    cli::Cli,
+    cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
     trellis::constants::{containers, paths},
 };
 
@@ -98,8 +98,9 @@ impl TrellisConfig {
     /// This is the main entry point for configuration loading. It orchestrates a pipeline of:
     /// 1. Config path resolution (CLI override or default)
     /// 2. File loading and parsing (TOML format)
-    /// 3. Config merging (CLI > File > Default precedence)
-    /// 4. Validation (paths, cross-dependencies)
+    /// 3. Build arg extraction (from subcommand structs)
+    /// 4. Config merging (CLI > File > Default precedence)
+    /// 5. Validation (paths, cross-dependencies)
     ///
     /// CLI arguments take precedence over configuration file values, which take precedence
     /// over default values.
@@ -115,13 +116,48 @@ impl TrellisConfig {
         // Step 2: Load and parse the config file
         let file_config = Self::load_from_file(&config_path)?;
 
-        // Step 3: Merge CLI, file, and default values
-        let config = Self::merge_configs(&cli, &file_config);
+        // Step 3: Extract build args from the command variant
+        let (build_args, rootfs_args, tag_args) = Self::extract_build_args(&cli.command);
 
-        // Step 4: Validate the complete configuration
+        // Step 4: Merge CLI, file, and default values
+        let config = Self::merge_configs(&cli, build_args, rootfs_args, tag_args, &file_config);
+
+        // Step 5: Validate the complete configuration
         ConfigValidator::validate_complete(&config)?;
 
         Ok(config)
+    }
+
+    /// Extracts build args from the command variant.
+    ///
+    /// Returns optional references to the shared arg structs based on which command
+    /// variant is active. This allows merge_configs to handle commands that don't
+    /// have certain arg groups (e.g., Clean has no build args).
+    fn extract_build_args(
+        command: &Commands,
+    ) -> (
+        Option<&SharedBuildArgs>,
+        Option<&RootfsBuildArgs>,
+        Option<&RootfsTagArgs>,
+    ) {
+        match command {
+            Commands::Build {
+                build_args,
+                rootfs_args,
+                tag_args,
+                ..
+            } => (Some(build_args), Some(rootfs_args), Some(tag_args)),
+            Commands::Update {
+                build_args,
+                rootfs_args,
+                tag_args,
+                ..
+            } => (Some(build_args), Some(rootfs_args), Some(tag_args)),
+            Commands::BuildBuilder { build_args } => (Some(build_args), None, None),
+            Commands::Run { tag_args, .. } => (None, None, Some(tag_args)),
+            Commands::Image { tag_args, .. } => (None, None, Some(tag_args)),
+            Commands::Clean { .. } => (None, None, None),
+        }
     }
 
     /// Resolves the configuration file path.
@@ -155,77 +191,96 @@ impl TrellisConfig {
     /// Merges CLI arguments, file configuration, and defaults into a `TrellisConfig`.
     ///
     /// Precedence order: CLI > File > Default
-    fn merge_configs(cli: &Cli, file_config: &Config) -> Self {
+    ///
+    /// The build arg struct references may be None if the current command doesn't
+    /// use those args (e.g., Clean command has no build args). In that case,
+    /// file config and defaults are used.
+    fn merge_configs(
+        cli: &Cli,
+        build_args: Option<&SharedBuildArgs>,
+        rootfs_args: Option<&RootfsBuildArgs>,
+        tag_args: Option<&RootfsTagArgs>,
+        file_config: &Config,
+    ) -> Self {
         let build_config = file_config.build.as_ref();
         let env_config = file_config.environment.as_ref();
 
+        // Helper closures for accessing arg struct fields with fallback to empty
+        let empty_strings: Vec<String> = Vec::new();
+        let empty_paths: Vec<PathBuf> = Vec::new();
+
         TrellisConfig {
             builder_stages: merge_vec_config(
-                &cli.builder_stages,
+                build_args
+                    .map(|a| &a.builder_stages)
+                    .unwrap_or(&empty_strings),
                 Self::get_build_field(build_config, |b| &b.builder_stages)
                     .as_deref()
                     .unwrap_or(&[]),
                 Vec::new(),
             ),
             rootfs_stages: merge_vec_config(
-                &cli.rootfs_stages,
+                rootfs_args
+                    .map(|a| &a.rootfs_stages)
+                    .unwrap_or(&empty_strings),
                 Self::get_build_field(build_config, |b| &b.rootfs_stages)
                     .as_deref()
                     .unwrap_or(&[]),
                 Vec::new(),
             ),
             rootfs_base: merge_optional_string(
-                cli.rootfs_base.clone(),
+                rootfs_args.and_then(|a| a.rootfs_base.clone()),
                 Self::get_build_field(build_config, |b| &b.rootfs_base),
                 "scratch".to_string(),
             ),
             extra_contexts: merge_vec_config(
-                &cli.extra_contexts,
+                build_args
+                    .map(|a| &a.extra_contexts)
+                    .unwrap_or(&empty_strings),
                 Self::get_build_field(build_config, |b| &b.extra_contexts)
                     .as_deref()
                     .unwrap_or(&[]),
                 Vec::new(),
             ),
             extra_mounts: merge_vec_pathbuf_config(
-                &cli.extra_mounts,
+                build_args.map(|a| &a.extra_mounts).unwrap_or(&empty_paths),
                 Self::get_build_field(build_config, |b| &b.extra_mounts)
                     .as_deref()
                     .unwrap_or(&[]),
                 Vec::new(),
             ),
             builder_tag: merge_optional_string(
-                cli.builder_tag.clone(),
+                build_args.and_then(|a| a.builder_tag.clone()),
                 Self::get_build_field(build_config, |b| &b.builder_tag),
                 containers::DEFAULT_BUILDER_TAG.to_string(),
             ),
             rootfs_tag: merge_optional_string(
-                cli.rootfs_tag.clone(),
+                tag_args.and_then(|a| a.rootfs_tag.clone()),
                 Self::get_build_field(build_config, |b| &b.rootfs_tag),
                 containers::DEFAULT_ROOTFS_TAG.to_string(),
             ),
             podman_build_cache: BoolMerger::merge(
-                cli.podman_build_cache,
+                build_args.and_then(|a| a.podman_build_cache),
                 build_config.and_then(|b| b.podman_build_cache),
                 false,
             ),
             auto_clean: BoolMerger::merge(
-                cli.auto_clean,
+                build_args.and_then(|a| a.auto_clean),
                 build_config.and_then(|b| b.auto_clean),
                 false,
             ),
             pacman_cache: merge_option_config(
-                &cli.pacman_cache,
+                &build_args.and_then(|a| a.pacman_cache.clone()),
                 &Self::get_env_field(env_config, |e| &e.pacman_cache),
                 None,
             ),
             aur_cache: merge_option_config(
-                &cli.aur_cache,
+                &build_args.and_then(|a| a.aur_cache.clone()),
                 &Self::get_env_field(env_config, |e| &e.aur_cache),
                 None,
             ),
-            stages_dir: cli
-                .stages_dir
-                .clone()
+            stages_dir: build_args
+                .and_then(|a| a.stages_dir.clone())
                 .or_else(|| env_config.and_then(|e| e.stages_dir.clone()))
                 .unwrap_or_else(|| PathBuf::from(paths::DEFAULT_STAGES_DIR)),
             hooks_dir: Self::resolve_hooks_dir(env_config),
