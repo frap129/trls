@@ -8,7 +8,7 @@ use common::{create_test_config, mocks::*};
 use std::{fs, sync::Arc};
 use tempfile::TempDir;
 use trellis::{
-    cli::{Cli, Commands},
+    cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
     trellis::{
         builder::{BuildType, ContainerBuilder},
         cleaner::ImageCleaner,
@@ -18,6 +18,36 @@ use trellis::{
     },
     TrellisApp,
 };
+
+/// Creates a SharedBuildArgs with sensible test defaults.
+fn create_default_shared_build_args() -> SharedBuildArgs {
+    SharedBuildArgs {
+        builder_tag: Some("test".to_string()),
+        builder_stages: vec!["base".to_string()],
+        podman_build_cache: None,
+        auto_clean: None,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: None,
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+    }
+}
+
+/// Creates a RootfsBuildArgs with sensible test defaults.
+fn create_default_rootfs_build_args() -> RootfsBuildArgs {
+    RootfsBuildArgs {
+        rootfs_base: Some("scratch".to_string()),
+        rootfs_stages: vec!["base".to_string()],
+    }
+}
+
+/// Creates a RootfsTagArgs with sensible test defaults.
+fn create_default_rootfs_tag_args() -> RootfsTagArgs {
+    RootfsTagArgs {
+        rootfs_tag: Some("test-rootfs".to_string()),
+    }
+}
 
 #[test]
 fn test_builder_with_invalid_containerfile_content() {
@@ -130,24 +160,19 @@ fn test_app_with_corrupted_config() {
     // Write corrupted TOML
     fs::write(&config_path, "invalid toml [[[").unwrap();
 
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
         },
-        builder_tag: Some("test".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec!["base".to_string()],
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = Cli {
+        command,
         quiet: false,
         config_path: Some(config_path),
         skip_root_check: false,
@@ -333,24 +358,19 @@ fn test_app_with_invalid_stages_directory() {
         "Test setup failed: directory should not exist"
     );
 
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            stages_dir: Some(invalid_path.clone()),
+            ..create_default_shared_build_args()
         },
-        builder_tag: Some("test".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(invalid_path.clone()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec!["base".to_string()],
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = Cli {
+        command,
         quiet: false,
         config_path: None,
         skip_root_check: false,

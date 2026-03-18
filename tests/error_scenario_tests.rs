@@ -2,9 +2,10 @@ mod common;
 
 use common::*;
 use std::fs;
+use std::path::PathBuf;
 use tempfile::TempDir;
 use trellis::{
-    cli::{Cli, Commands},
+    cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
     config::TrellisConfig,
     trellis::{
         builder::ContainerBuilder, cleaner::ImageCleaner, discovery::ContainerfileDiscovery,
@@ -12,14 +13,11 @@ use trellis::{
     },
 };
 
-fn create_minimal_cli() -> Cli {
-    Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
-        },
+/// Creates a SharedBuildArgs with sensible test defaults.
+fn create_default_shared_build_args() -> SharedBuildArgs {
+    SharedBuildArgs {
         builder_tag: Some("test-builder".to_string()),
+        builder_stages: vec![],
         podman_build_cache: None,
         auto_clean: None,
         pacman_cache: None,
@@ -27,14 +25,44 @@ fn create_minimal_cli() -> Cli {
         stages_dir: None,
         extra_contexts: vec![],
         extra_mounts: vec![],
-        rootfs_stages: vec![],
+    }
+}
+
+/// Creates a RootfsBuildArgs with sensible test defaults.
+fn create_default_rootfs_build_args() -> RootfsBuildArgs {
+    RootfsBuildArgs {
         rootfs_base: Some("scratch".to_string()),
+        rootfs_stages: vec![],
+    }
+}
+
+/// Creates a RootfsTagArgs with sensible test defaults.
+fn create_default_rootfs_tag_args() -> RootfsTagArgs {
+    RootfsTagArgs {
         rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
+    }
+}
+
+/// Creates a minimal Cli for testing with the given command.
+fn create_minimal_cli(command: Commands) -> Cli {
+    Cli {
+        command,
         quiet: false,
         config_path: None,
         skip_root_check: false,
         non_interactive: false,
+    }
+}
+
+/// Helper to set stages_dir in a Commands variant.
+fn set_stages_dir(command: &mut Commands, dir: PathBuf) {
+    match command {
+        Commands::Build { build_args, .. }
+        | Commands::Update { build_args, .. }
+        | Commands::BuildBuilder { build_args } => {
+            build_args.stages_dir = Some(dir);
+        }
+        Commands::Clean { .. } | Commands::Run { .. } | Commands::Image { .. } => {}
     }
 }
 
@@ -76,10 +104,22 @@ fn test_missing_containerfile_error() {
 fn test_empty_stages_validation() {
     let temp_dir = TempDir::new().unwrap();
 
-    let mut cli = create_minimal_cli();
-    cli.builder_stages = vec![]; // Empty stages
-    cli.rootfs_stages = vec![]; // Empty stages
-    cli.stages_dir = Some(temp_dir.path().to_path_buf()); // Use temp dir as stages_dir
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_stages: vec![], // Empty stages
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_stages: vec![], // Empty stages
+            ..create_default_rootfs_build_args()
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_minimal_cli(command);
 
     // Temporarily remove the environment variable for this test
 
@@ -100,7 +140,15 @@ fn test_invalid_config_file() {
     fs::write(&config_path, "invalid toml content [[[").unwrap();
 
     // Use CLI config path to load the invalid config
-    let mut cli = create_minimal_cli();
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: create_default_shared_build_args(),
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let mut cli = create_minimal_cli(command);
     cli.config_path = Some(config_path);
     let result = TrellisConfig::new(cli);
 

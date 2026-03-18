@@ -1,11 +1,12 @@
 mod common;
 
 use std::fs;
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 use common::{create_test_config, mocks::create_default_user_interaction};
 use trellis::{
-    cli::{Cli, Commands},
+    cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
     config::{merger::merge_optional_string, Config, TrellisConfig},
     trellis::{
         builder::{BuildType, ContainerBuilder},
@@ -15,14 +16,11 @@ use trellis::{
     TrellisApp,
 };
 
-fn create_test_cli() -> Cli {
-    Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
-        },
+/// Creates a SharedBuildArgs with sensible test defaults.
+fn create_default_shared_build_args() -> SharedBuildArgs {
+    SharedBuildArgs {
         builder_tag: Some("test-builder".to_string()),
+        builder_stages: vec![],
         podman_build_cache: None,
         auto_clean: None,
         pacman_cache: None,
@@ -30,14 +28,56 @@ fn create_test_cli() -> Cli {
         stages_dir: None,
         extra_contexts: vec![],
         extra_mounts: vec![],
-        rootfs_stages: vec![],
+    }
+}
+
+/// Creates a RootfsBuildArgs with sensible test defaults.
+fn create_default_rootfs_build_args() -> RootfsBuildArgs {
+    RootfsBuildArgs {
         rootfs_base: Some("scratch".to_string()),
+        rootfs_stages: vec![],
+    }
+}
+
+/// Creates a RootfsTagArgs with sensible test defaults.
+fn create_default_rootfs_tag_args() -> RootfsTagArgs {
+    RootfsTagArgs {
         rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
+    }
+}
+
+/// Creates a default Build command with test defaults.
+fn create_default_build_command() -> Commands {
+    Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: create_default_shared_build_args(),
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    }
+}
+
+/// Creates a Cli with slimmed 5-field form containing the given command.
+fn create_test_cli(command: Commands) -> Cli {
+    Cli {
+        command,
         quiet: false,
         config_path: None,
         skip_root_check: false,
         non_interactive: false,
+    }
+}
+
+/// Helper to set stages_dir in a Commands variant.
+fn set_stages_dir(command: &mut Commands, dir: PathBuf) {
+    match command {
+        Commands::Build { build_args, .. }
+        | Commands::Update { build_args, .. }
+        | Commands::BuildBuilder { build_args } => {
+            build_args.stages_dir = Some(dir);
+        }
+        Commands::Clean { .. } | Commands::Run { .. } | Commands::Image { .. } => {}
     }
 }
 
@@ -58,8 +98,9 @@ fn test_config_default() {
 #[test]
 fn test_rootfs_base_default_value() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli(command);
     let config = TrellisConfig::new(cli).unwrap();
 
     // Default value should be "scratch"
@@ -69,9 +110,21 @@ fn test_rootfs_base_default_value() {
 #[test]
 fn test_rootfs_base_cli_override() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.rootfs_base = Some("alpine:latest".to_string());
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("alpine:latest".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -82,8 +135,9 @@ fn test_rootfs_base_cli_override() {
 #[test]
 fn test_trellis_config_with_defaults() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli(command);
     let config = TrellisConfig::new(cli).unwrap();
 
     // CLI values should override defaults when they differ from defaults
@@ -99,11 +153,24 @@ fn test_trellis_config_with_defaults() {
 #[test]
 fn test_trellis_config_with_cli_overrides() {
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.builder_stages = vec!["stage1".to_string(), "stage2".to_string()];
-    cli.rootfs_stages = vec!["base".to_string(), "final".to_string()];
-    cli.podman_build_cache = Some(true);
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec!["stage1".to_string(), "stage2".to_string()],
+            podman_build_cache: Some(true),
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -186,9 +253,21 @@ rootfs_base = "ubuntu:20.04"
 
     // CLI should override this value
     let temp_dir2 = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.rootfs_base = Some("alpine:edge".to_string());
-    cli.stages_dir = Some(temp_dir2.path().to_path_buf());
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            stages_dir: Some(temp_dir2.path().to_path_buf()),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("alpine:edge".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = create_test_cli(command);
 
     let trellis_config = TrellisConfig::new(cli).unwrap();
 
@@ -211,8 +290,9 @@ builder_tag = "test"
 
     // When no config file value and CLI uses default, should get "scratch"
     let temp_dir = TempDir::new().unwrap();
-    let mut cli = create_test_cli();
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let mut command = create_default_build_command();
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli(command);
     let trellis_config = TrellisConfig::new(cli).unwrap();
     assert_eq!(trellis_config.rootfs_base, "scratch");
 }
@@ -304,29 +384,25 @@ fn test_find_containerfile_recursive_search() {
 #[test]
 fn test_trellis_app_creation() {
     let temp_dir = TempDir::new().unwrap();
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string()],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let cli = create_test_cli(command);
 
     let app = TrellisApp::new(cli);
     assert!(app.is_ok());
@@ -337,29 +413,26 @@ fn test_auto_clean_config() {
     let temp_dir = TempDir::new().unwrap();
 
     // Test CLI override of auto-clean
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            auto_clean: Some(true),
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: Some(true),
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec!["base".to_string()],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string()],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(config.auto_clean);
@@ -574,29 +647,26 @@ rootfs_base = "ubuntu:22.04"
     fs::write(&config_path, config_content).unwrap();
 
     // Construct Cli with rootfs_base = Some("scratch") (the default value, but explicitly set)
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()), // Explicitly set to default value
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: Some(config_path),
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()), // Explicitly set to default value
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.config_path = Some(config_path);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -623,29 +693,26 @@ rootfs_base = "ubuntu:22.04"
     fs::write(&config_path, config_content).unwrap();
 
     // Construct Cli with rootfs_base = None (absent)
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: None, // Absent - should fall through to config file
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: Some(config_path),
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: None, // Absent - should fall through to config file
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.config_path = Some(config_path);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -672,29 +739,26 @@ fn test_both_absent_falls_through_to_default() {
     fs::write(&config_path, config_content).unwrap();
 
     // Construct Cli with rootfs_base = None (absent)
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: None, // Absent
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: Some(config_path),
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: None, // Absent
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.config_path = Some(config_path);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -721,29 +785,26 @@ builder_tag = "custom-builder"
     fs::write(&config_path, config_content).unwrap();
 
     // Construct Cli with builder_tag = Some("trellis-builder") (the default value)
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("trellis-builder".to_string()), // Explicitly set to default
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("trellis-builder".to_string()), // Explicitly set to default
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: Some(config_path),
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.config_path = Some(config_path);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -770,29 +831,26 @@ rootfs_tag = "custom-rootfs"
     fs::write(&config_path, config_content).unwrap();
 
     // Construct Cli with rootfs_tag = Some("trellis-rootfs") (the default value)
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("trellis-rootfs".to_string()), // Explicitly set to default
-        builder_stages: vec![],
-        quiet: false,
-        config_path: Some(config_path),
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("trellis-rootfs".to_string()), // Explicitly set to default
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.config_path = Some(config_path);
 
     let config = TrellisConfig::new(cli).unwrap();
 
@@ -859,29 +917,26 @@ fn test_non_interactive_user_interaction_always_yes() {
 fn test_non_interactive_flag_propagates_to_config() {
     let temp_dir = TempDir::new().unwrap();
 
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: true, // Set non-interactive mode
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let mut cli = create_test_cli(command);
+    cli.non_interactive = true; // Set non-interactive mode
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(
@@ -895,29 +950,26 @@ fn test_non_interactive_flag_propagates_to_config() {
 fn test_interactive_mode_is_default() {
     let temp_dir = TempDir::new().unwrap();
 
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false, // Default interactive mode
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let cli = create_test_cli(command);
+    // non_interactive defaults to false in create_test_cli
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(
@@ -936,11 +988,24 @@ fn test_non_interactive_mode_auto_builds_builder() {
     let temp_dir = TempDir::new().unwrap();
     common::setup_test_containerfiles(&temp_dir, &["base"]);
 
-    let mut cli = create_test_cli();
-    cli.stages_dir = Some(temp_dir.path().to_path_buf());
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec!["base".to_string()],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
+        },
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec!["base".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let mut cli = create_test_cli(command);
     cli.non_interactive = true; // Non-interactive mode
-    cli.rootfs_stages = vec!["base".to_string()];
-    cli.builder_stages = vec!["base".to_string()];
 
     // Create executor that returns builder-missing for first check, then succeeds
     let mut mock_executor = MockCommandExecutor::new();
@@ -1006,25 +1071,8 @@ fn test_non_interactive_mode_auto_builds_builder() {
 fn test_dry_run_defaults_to_false() {
     let temp_dir = TempDir::new().unwrap();
 
-    let cli = Cli {
-        command: Commands::Clean { dry_run: false },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
-    };
+    let command = Commands::Clean { dry_run: false };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(
@@ -1040,25 +1088,8 @@ fn test_dry_run_propagates_from_clean_command() {
     let temp_dir = TempDir::new().unwrap();
 
     // Create config (dry_run defaults to false initially)
-    let cli = Cli {
-        command: Commands::Clean { dry_run: false },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
-    };
+    let command = Commands::Clean { dry_run: false };
+    let cli = create_test_cli(command);
 
     let mut config = TrellisConfig::new(cli).unwrap();
 
@@ -1077,29 +1108,25 @@ fn test_dry_run_propagates_from_clean_command() {
 fn test_dry_run_false_for_non_clean_commands() {
     let temp_dir = TempDir::new().unwrap();
 
-    let cli = Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(
@@ -1113,29 +1140,25 @@ fn test_dry_run_false_for_non_clean_commands() {
 fn test_dry_run_false_for_update_command() {
     let temp_dir = TempDir::new().unwrap();
 
-    let cli = Cli {
-        command: Commands::Update {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Update {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag: Some("test-builder".to_string()),
+            builder_stages: vec![],
+            stages_dir: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
         },
-        builder_tag: Some("test-builder".to_string()),
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir: Some(temp_dir.path().to_path_buf()),
-        extra_contexts: vec![],
-        extra_mounts: vec![],
-        rootfs_stages: vec![],
-        rootfs_base: Some("scratch".to_string()),
-        rootfs_tag: Some("test-rootfs".to_string()),
-        builder_stages: vec![],
-        quiet: false,
-        config_path: None,
-        skip_root_check: false,
-        non_interactive: false,
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: Some("scratch".to_string()),
+            rootfs_stages: vec![],
+        },
+        tag_args: RootfsTagArgs {
+            rootfs_tag: Some("test-rootfs".to_string()),
+        },
     };
+    let cli = create_test_cli(command);
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(

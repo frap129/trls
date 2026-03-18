@@ -4,9 +4,38 @@
 //! CLI args > config file > defaults.
 
 use std::fs;
+use std::path::PathBuf;
 use tempfile::TempDir;
-use trellis::cli::{Cli, Commands};
+use trellis::cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs};
 use trellis::config::TrellisConfig;
+
+/// Creates a SharedBuildArgs with sensible test defaults.
+fn create_default_shared_build_args() -> SharedBuildArgs {
+    SharedBuildArgs {
+        builder_tag: None,
+        builder_stages: vec![],
+        podman_build_cache: None,
+        auto_clean: None,
+        pacman_cache: None,
+        aur_cache: None,
+        stages_dir: None,
+        extra_contexts: vec![],
+        extra_mounts: vec![],
+    }
+}
+
+/// Creates a RootfsBuildArgs with sensible test defaults.
+fn create_default_rootfs_build_args() -> RootfsBuildArgs {
+    RootfsBuildArgs {
+        rootfs_base: None,
+        rootfs_stages: vec![],
+    }
+}
+
+/// Creates a RootfsTagArgs with sensible test defaults.
+fn create_default_rootfs_tag_args() -> RootfsTagArgs {
+    RootfsTagArgs { rootfs_tag: None }
+}
 
 /// Helper to create a minimal Cli struct for testing.
 fn create_test_cli(
@@ -15,24 +44,20 @@ fn create_test_cli(
     rootfs_tag: Option<String>,
     stages_dir: Option<std::path::PathBuf>,
 ) -> Cli {
-    Cli {
-        command: Commands::Build {
-            resume: false,
-            force_resume: false,
-            resume_from: None,
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            builder_tag,
+            stages_dir,
+            ..create_default_shared_build_args()
         },
-        builder_tag,
-        podman_build_cache: None,
-        auto_clean: None,
-        pacman_cache: None,
-        aur_cache: None,
-        stages_dir,
-        extra_contexts: Vec::new(),
-        extra_mounts: Vec::new(),
-        rootfs_stages: Vec::new(),
-        rootfs_base: None,
-        rootfs_tag,
-        builder_stages: Vec::new(),
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: RootfsTagArgs { rootfs_tag },
+    };
+    Cli {
+        command,
         quiet: false,
         config_path,
         skip_root_check: true,
@@ -259,8 +284,24 @@ podman_build_cache = false
     fs::write(&config_path, config_content).unwrap();
 
     // Create CLI with cache enabled
-    let mut cli = create_test_cli(Some(config_path), None, None, None);
-    cli.podman_build_cache = Some(true);
+    let command = Commands::Build {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        build_args: SharedBuildArgs {
+            podman_build_cache: Some(true),
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    let cli = Cli {
+        command,
+        quiet: false,
+        config_path: Some(config_path),
+        skip_root_check: true,
+        non_interactive: false,
+    };
 
     let config = TrellisConfig::new(cli).unwrap();
     assert!(
