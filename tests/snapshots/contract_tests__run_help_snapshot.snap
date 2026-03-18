@@ -11,12 +11,13 @@ exit_code: 0
 ----- stdout -----
 Run cmd in the latest --rootfs-tag container
 
-Usage: trls run [ARGS]...
+Usage: trls run [OPTIONS] [ARGS]...
 
 Arguments:
   [ARGS]...  
 
 Options:
-  -h, --help  Print help
+      --rootfs-tag <ROOTFS_TAG>  Name of the tag to use for the rootfs container
+  -h, --help                     Print help
 
 ----- stderr -----

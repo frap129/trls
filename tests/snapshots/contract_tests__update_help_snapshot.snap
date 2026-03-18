@@ -1,6 +1,5 @@
 ---
 source: tests/contract_tests.rs
-assertion_line: 37
 info:
   program: trls
   args:
@@ -15,9 +14,37 @@ A macro command that runs build and bootc upgrade
 Usage: trls update [OPTIONS]
 
 Options:
-      --resume               Resume a previously failed or interrupted build from the latest valid checkpoint
-      --force-resume         Force resume even when the checkpoint is stale or potentially unsafe
-      --resume-from <STAGE>  Resume from a specific named stage instead of auto-detecting
-  -h, --help                 Print help
+      --resume
+          Resume a previously failed or interrupted build from the latest valid checkpoint
+      --force-resume
+          Force resume even when the checkpoint is stale or potentially unsafe
+      --resume-from <STAGE>
+          Resume from a specific named stage instead of auto-detecting
+      --builder-tag <BUILDER_TAG>
+          Name of the tag to use for the pacstrap container
+      --builder-stages <BUILDER_STAGES>
+          A comma delimited list of the builder image stages to build
+      --podman-build-cache <PODMAN_BUILD_CACHE>
+          Enable/Disable podman build cache [possible values: true, false]
+      --auto-clean <AUTO_CLEAN>
+          Automatically clean intermediate images after successful builds [possible values: true, false]
+      --pacman-cache <PACMAN_CACHE>
+          Path to a persistent pacman package cache
+      --aur-cache <AUR_CACHE>
+          Path to use as a persistent AUR package build cache
+      --stages-dir <STAGES_DIR>
+          Path to the directory with container stage definitions
+      --extra-contexts <EXTRA_CONTEXTS>
+          A comma delimited list of container build contexts
+      --extra-mounts <EXTRA_MOUNTS>
+          A comma delimited list of directories or files to be bind mounted
+      --rootfs-base <ROOTFS_BASE>
+          Base image for the first stage of the rootfs build
+      --rootfs-stages <ROOTFS_STAGES>
+          A comma delimited list of the image stages to build
+      --rootfs-tag <ROOTFS_TAG>
+          Name of the tag to use for the rootfs container
+  -h, --help
+          Print help
 
 ----- stderr -----
