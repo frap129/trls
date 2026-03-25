@@ -82,29 +82,29 @@ trls update
 
 ### Command Line Options
 
-All configuration options can be overridden via command line:
+Global options (--quiet, --config-path, --skip-root-check, --non-interactive) are placed before the subcommand. Build-specific options are passed after their respective subcommand:
 
 ```bash
 # Override builder tag
-trls --builder-tag my-builder build-builder
+trls build-builder --builder-tag my-builder
 
 # Override rootfs stages
-trls --rootfs-stages base,custom,final build
+trls build --rootfs-stages base,custom,final
 
 # Override stages directory
-trls --stages-dir /path/to/my/containerfiles build
+trls build --stages-dir /path/to/my/containerfiles
 
 # Enable build cache
-trls --podman-build-cache true build
+trls build --podman-build-cache true
 
 # Override pacman cache location
-trls --pacman-cache /custom/cache/path build
+trls build --pacman-cache /custom/cache/path
 
 # Add extra mounts
-trls --extra-mounts /host/path1,/host/path2 build
+trls build --extra-mounts /host/path1,/host/path2
 
 # Add extra build contexts
-trls --extra-contexts mycontext=/path/to/context build
+trls build --extra-contexts mycontext=/path/to/context
 ```
 
 ### Directory Structure
@@ -167,7 +167,7 @@ For example, when building stage `gpu`, trellis will find the containerfile whet
 For multi-stage Containerfiles, use the format `<group>:<stage>`:
 
 ```bash
-trls --rootfs-stages "multi:stage1,multi:stage2,single" build
+trls build --rootfs-stages "multi:stage1,multi:stage2,single"
 ```
 
 This will look for:
@@ -203,7 +203,7 @@ Place executable scripts in `/etc/trellis/hooks.d/` to run custom logic during b
 trls build
 
 # Build with custom stages
-trls --rootfs-stages base,custom,final build
+trls build --rootfs-stages base,custom,final
 ```
 
 ### bootc Workflow
@@ -212,8 +212,8 @@ trls --rootfs-stages base,custom,final build
 # Build and deploy new system image
 trls update
 
-# Build custom configuration
-trls --rootfs-stages base,desktop,apps build
+# Build with custom stages
+trls build --rootfs-stages base,desktop,apps
 
 # Test before deployment
 trls run -- /bin/bash
