@@ -140,6 +140,9 @@ pub enum Commands {
         /// Resume from a specific named stage instead of auto-detecting
         #[arg(long, value_name = "STAGE")]
         resume_from: Option<String>,
+        /// Sync stage repos before building (overrides config repo_sync)
+        #[arg(long)]
+        repo_sync: Option<bool>,
         #[command(flatten)]
         build_args: SharedBuildArgs,
         #[command(flatten)]

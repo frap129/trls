@@ -155,6 +155,7 @@ impl TrellisApp {
                 resume,
                 force_resume,
                 resume_from,
+                repo_sync,
                 ..
             } => {
                 config.resume = *resume;
@@ -163,6 +164,10 @@ impl TrellisApp {
                 // --resume-from implies --resume
                 if config.resume_from.is_some() {
                     config.resume = true;
+                }
+                // --repo-sync overrides the [build].repo_sync file value.
+                if let Some(value) = repo_sync {
+                    config.repo_sync = *value;
                 }
             }
             Commands::Clean { dry_run } => {
@@ -516,6 +521,9 @@ impl<'a> Trellis<'a> {
     }
 
     pub fn update(&self) -> Result<()> {
+        if self.config.repo_sync {
+            self.repo_manager.sync_all()?;
+        }
         self.build_rootfs_container()?;
         self.runner.run_bootc_upgrade()
     }

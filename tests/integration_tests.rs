@@ -1011,3 +1011,20 @@ fn test_repo_add_rejects_invalid_name_without_cloning() {
         .code(1)
         .stderr(predicate::str::contains("must not contain '/'"));
 }
+
+#[test]
+fn test_update_rejects_non_bool_repo_sync_value() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.args(["--skip-root-check", "update", "--repo-sync", "bogus"]);
+    cmd.assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains("--repo-sync"));
+}
+
+#[test]
+fn test_build_does_not_accept_repo_sync_flag() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.args(["--skip-root-check", "build", "--repo-sync", "true"]);
+    cmd.assert().failure().code(2);
+}

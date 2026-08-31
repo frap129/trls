@@ -181,6 +181,7 @@ fn test_update_command_execution() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: create_default_shared_build_args(),
         rootfs_args: create_default_rootfs_build_args(),
         tag_args: create_default_rootfs_tag_args(),
@@ -615,6 +616,7 @@ fn test_update_command_with_quiet_flag() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()
@@ -1157,6 +1159,7 @@ fn test_update_resume_no_checkpoint_fails() {
         resume: true,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()
@@ -1220,6 +1223,7 @@ fn test_update_resume_success_then_bootc_upgrade() {
         resume: true,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()
@@ -1311,6 +1315,7 @@ fn test_update_resume_build_fails_no_bootc() {
         resume: true,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()
@@ -1386,6 +1391,7 @@ fn test_update_force_resume_accepted() {
         resume: true,
         force_resume: true, // Force resume to override stale checkpoint
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()
@@ -1717,6 +1723,7 @@ fn test_update_resume_from_valid_stage() {
         resume: false,
         force_resume: false,
         resume_from: Some("base".to_string()),
+        repo_sync: None,
         build_args: SharedBuildArgs {
             stages_dir: Some(temp_dir.path().to_path_buf()),
             ..create_default_shared_build_args()

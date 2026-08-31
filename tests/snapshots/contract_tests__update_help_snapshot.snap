@@ -20,6 +20,8 @@ Options:
           Force resume even when the checkpoint is stale or potentially unsafe
       --resume-from <STAGE>
           Resume from a specific named stage instead of auto-detecting
+      --repo-sync <REPO_SYNC>
+          Sync stage repos before building (overrides config repo_sync) [possible values: true, false]
       --builder-tag <BUILDER_TAG>
           Name of the tag to use for the pacstrap container
       --builder-stages <BUILDER_STAGES>

@@ -1160,6 +1160,7 @@ fn test_dry_run_false_for_update_command() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repo_sync: None,
         build_args: SharedBuildArgs {
             builder_tag: Some("test-builder".to_string()),
             builder_stages: vec![],

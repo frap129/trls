@@ -104,17 +104,14 @@ pub struct TrellisConfig {
     /// Target stage name for --resume-from (overrides auto-detection)
     pub resume_from: Option<String>,
     /// Stage repos from `[repos.<name>]` config tables (empty when unset; never CLI-set).
-    // Consumed in later staged tasks (repo management / update sync); unused for now.
-    #[allow(dead_code)]
+    /// Synced by `RepoManager` before `update` builds when `repo_sync` is enabled.
     pub repos: BTreeMap<String, RepoConfig>,
     /// Whether `update` auto-syncs stage repos before building.
     /// Precedence: CLI `--repo-sync` > `[build].repo_sync` > default `false`.
-    // CLI override wired in a later task; unused for now.
-    #[allow(dead_code)]
+    /// CLI override applies only to the `Update` command.
     pub repo_sync: bool,
     /// Resolved config file path used at load time (CLI override or default).
-    // Consumed in later staged tasks; unused for now.
-    #[allow(dead_code)]
+    /// Read by `RepoManager` when adding, syncing bookkeeping for, or removing repos.
     pub config_path: PathBuf,
 }
 
@@ -325,8 +322,16 @@ impl TrellisConfig {
             force_resume: false,
             resume_from: None,
             repos: file_config.repos.clone().unwrap_or_default(),
-            // CLI --repo-sync override is applied on top of this value in a later task.
-            repo_sync: build_config.and_then(|b| b.repo_sync).unwrap_or(false),
+            // Mirrored in TrellisApp::apply_command_flags (idempotent second
+            // application) — keep in sync.
+            repo_sync: BoolMerger::merge(
+                match &cli.command {
+                    Commands::Update { repo_sync, .. } => *repo_sync,
+                    _ => None,
+                },
+                build_config.and_then(|b| b.repo_sync),
+                false,
+            ),
             config_path: config_path.to_path_buf(),
         }
     }

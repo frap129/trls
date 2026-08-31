@@ -405,3 +405,70 @@ fn test_repo_sync_from_config_file() {
 
     assert!(config.repo_sync);
 }
+
+/// Helper to create a minimal Cli struct with the Update command for testing.
+fn create_test_update_cli(
+    config_path: Option<std::path::PathBuf>,
+    stages_dir: Option<std::path::PathBuf>,
+    repo_sync: Option<bool>,
+) -> Cli {
+    let command = Commands::Update {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        repo_sync,
+        build_args: SharedBuildArgs {
+            stages_dir,
+            ..create_default_shared_build_args()
+        },
+        rootfs_args: create_default_rootfs_build_args(),
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    Cli {
+        command,
+        quiet: false,
+        config_path,
+        skip_root_check: true,
+        non_interactive: false,
+    }
+}
+
+#[test]
+fn test_repo_sync_cli_overrides_config_file() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    fs::create_dir_all(&stages_dir).unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    fs::write(&config_path, "[build]\nrepo_sync = false\n").unwrap();
+
+    let config = TrellisConfig::new(create_test_update_cli(
+        Some(config_path),
+        Some(stages_dir),
+        Some(true),
+    ))
+    .unwrap();
+    assert!(
+        config.repo_sync,
+        "CLI --repo-sync true should override file false"
+    );
+}
+
+#[test]
+fn test_repo_sync_cli_false_overrides_config_file_true() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    fs::create_dir_all(&stages_dir).unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    fs::write(&config_path, "[build]\nrepo_sync = true\n").unwrap();
+
+    let config = TrellisConfig::new(create_test_update_cli(
+        Some(config_path),
+        Some(stages_dir),
+        Some(false),
+    ))
+    .unwrap();
+    assert!(
+        !config.repo_sync,
+        "CLI --repo-sync false should override file true"
+    );
+}
