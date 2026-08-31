@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
-use super::{common::TrellisMessaging, executor::CommandExecutor};
+use super::{common::TrellisMessaging, executor::CommandExecutor, UserInteraction};
 use crate::config::{Config, RepoConfig, TrellisConfig};
 
 /// Local state of a configured repo's target directory.
@@ -29,6 +29,17 @@ pub enum RepoState {
     Invalid,
     /// Directory does not exist.
     Missing,
+}
+
+impl RepoState {
+    /// Lowercase label used by `repo list` output.
+    fn as_str(self) -> &'static str {
+        match self {
+            RepoState::Present => "present",
+            RepoState::Invalid => "invalid",
+            RepoState::Missing => "missing",
+        }
+    }
 }
 
 /// Manages `[repos.<name>]` stage repos: add, sync, remove, and list.
@@ -135,6 +146,105 @@ impl<'a> RepoManager<'a> {
             self.config.repos.len(),
             failures.join("\n")
         );
+    }
+
+    /// Removes a repo entry from the config, then offers to delete the cloned
+    /// directory — but only when it is a git repo whose origin matches the
+    /// recorded URL; otherwise the directory is left in place with a warning.
+    pub fn remove(&self, name: &str, user_interaction: &dyn UserInteraction) -> Result<()> {
+        let url = self
+            .config
+            .repos
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("Repo '{name}' is not configured"))?
+            .url
+            .clone();
+
+        self.update_config_file(|repos| {
+            repos.remove(name);
+        })?;
+        self.msg(&format!("Repo '{name}' removed from config"));
+
+        let path = self.repo_path(name);
+        if !path.exists() {
+            return Ok(());
+        }
+
+        if self.repo_state(name)? != RepoState::Present
+            || self.origin_url(name).as_deref() != Some(url.as_str())
+        {
+            self.warning(&format!(
+                "Directory '{}' is not a clone of '{url}', leaving it in place",
+                path.display()
+            ));
+            return Ok(());
+        }
+
+        if user_interaction.prompt_yes_no(&format!(
+            "Delete cloned directory at '{}'? [y/N]: ",
+            path.display()
+        ))? {
+            fs::remove_dir_all(&path)
+                .with_context(|| format!("Failed to delete directory '{}'", path.display()))?;
+            self.msg(&format!("Deleted '{}'", path.display()));
+        } else {
+            self.msg(&format!("Kept directory '{}'", path.display()));
+        }
+        Ok(())
+    }
+
+    /// Lists configured repos and their local state. Read-only: no fetch,
+    /// no network. Git introspection failures degrade to omitted branch info.
+    pub fn list(&self) -> Result<()> {
+        if self.config.repos.is_empty() {
+            self.msg("No repos configured");
+            return Ok(());
+        }
+
+        for (name, repo) in &self.config.repos {
+            let path = self.repo_path(name);
+            let state = self.repo_state(name)?;
+
+            let mut entry = format!("{name}: {}", state.as_str());
+            if state == RepoState::Present {
+                if let Some(branch) = self.current_branch(name) {
+                    entry.push_str(&format!(" (branch: {branch}"));
+                    if let Some(summary) = self.ahead_behind(name) {
+                        entry.push_str(&format!(", {summary}"));
+                    }
+                    entry.push(')');
+                }
+            }
+
+            self.msg(&entry);
+            self.msg(&format!("  path: {}", path.display()));
+            self.msg(&format!("  url: {}", repo.url));
+        }
+        Ok(())
+    }
+
+    /// Best-effort current branch via `git rev-parse --abbrev-ref HEAD`.
+    fn current_branch(&self, repo_name: &str) -> Option<String> {
+        let output = self
+            .git_at(repo_name, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (!branch.is_empty()).then_some(branch)
+    }
+
+    /// Best-effort ahead/behind summary from the first line of
+    /// `git status -sb` (porcelain v1 header is locale-independent).
+    fn ahead_behind(&self, repo_name: &str) -> Option<String> {
+        let output = self.git_at(repo_name, &["status", "-sb"]).ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let first_line = stdout.lines().next()?;
+        parse_ahead_behind(first_line)
     }
 
     /// `git -C <stages_dir/<repo_name>> pull --ff-only`.
@@ -269,6 +379,17 @@ fn derive_repo_name(url: &str) -> String {
     base.strip_suffix(".git").unwrap_or(base).to_string()
 }
 
+/// Extracts the bracketed summary from the first line of `git status -sb`
+/// (e.g. `## main...origin/main [ahead 1, behind 2]` → `ahead 1, behind 2`).
+/// Lines without a bracketed summary (no upstream) yield `None`.
+fn parse_ahead_behind(status_line: &str) -> Option<String> {
+    let start = status_line.find('[')?;
+    let rest = &status_line[start + 1..];
+    let end = rest.find(']')?;
+    let summary = rest[..end].trim();
+    (!summary.is_empty()).then(|| summary.to_string())
+}
+
 /// Rejects empty names, names containing `/`, and the path segments `.`/`..`.
 fn validate_repo_name(name: &str) -> Result<()> {
     if name.is_empty() {
@@ -349,6 +470,21 @@ mod tests {
             RepoState::Invalid
         );
         assert_eq!(manager.repo_state("absent").unwrap(), RepoState::Missing);
+    }
+
+    #[test]
+    fn parse_ahead_behind_handles_status_variants() {
+        assert_eq!(
+            parse_ahead_behind("## main...origin/main [ahead 1, behind 2]"),
+            Some("ahead 1, behind 2".to_string())
+        );
+        assert_eq!(
+            parse_ahead_behind("## main...origin/main [ahead 3]"),
+            Some("ahead 3".to_string())
+        );
+        assert_eq!(parse_ahead_behind("## main...origin/main"), None);
+        assert_eq!(parse_ahead_behind("## main"), None);
+        assert_eq!(parse_ahead_behind(""), None);
     }
 
     /// Builds a minimal `TrellisConfig` rooted at `stages` for state tests.

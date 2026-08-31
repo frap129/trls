@@ -12,7 +12,9 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 use common::create_test_config;
-use common::mocks::{create_failure_output, create_success_output, MockCommandExecutor};
+use common::mocks::{
+    create_failure_output, create_success_output, MockCommandExecutor, MockUserInteraction,
+};
 use trellis::config::{RepoConfig, TrellisConfig};
 use trellis::trellis::repos::RepoManager;
 
@@ -356,5 +358,223 @@ fn sync_all_succeeds_with_no_repos() {
 
     RepoManager::new(&config, Arc::new(mock))
         .sync_all()
+        .unwrap();
+}
+
+#[test]
+fn remove_unknown_name_errors_without_changes() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let before = fs::read_to_string(&config.config_path).unwrap();
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no().times(0);
+
+    let result =
+        RepoManager::new(&config, Arc::new(MockCommandExecutor::new())).remove("ghost", &ui);
+    assert!(result.is_err());
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("is not configured"));
+    assert_eq!(fs::read_to_string(&config.config_path).unwrap(), before);
+}
+
+#[test]
+fn remove_prompts_then_deletes_matching_clone() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    make_git_dir(&target);
+
+    let mut mock = MockCommandExecutor::new();
+    expect_git(
+        &mut mock,
+        git_args(&target, &["remote", "get-url", "origin"]),
+        "https://example.com/bar.git",
+    );
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no()
+        .times(1)
+        .withf(|message: &str| message.contains("Delete cloned directory at"))
+        .returning(|_| Ok(true));
+
+    RepoManager::new(&config, Arc::new(mock))
+        .remove("bar", &ui)
+        .unwrap();
+
+    assert!(!target.exists());
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos.bar]"));
+    // The rest of the config survives the reserialize.
+    assert!(fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("builder_tag = \"test-builder\""));
+}
+
+#[test]
+fn remove_prompt_no_keeps_directory_but_removes_entry() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    make_git_dir(&target);
+
+    let mut mock = MockCommandExecutor::new();
+    expect_git(
+        &mut mock,
+        git_args(&target, &["remote", "get-url", "origin"]),
+        "https://example.com/bar.git",
+    );
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no().times(1).returning(|_| Ok(false));
+
+    RepoManager::new(&config, Arc::new(mock))
+        .remove("bar", &ui)
+        .unwrap();
+
+    assert!(target.exists());
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos.bar]"));
+}
+
+#[test]
+fn remove_keeps_non_git_directory_with_warning_and_no_prompt() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    fs::create_dir_all(&target).unwrap();
+
+    let mock = MockCommandExecutor::new();
+    // No expectations: an invalid directory must not be probed with git.
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no().times(0);
+
+    RepoManager::new(&config, Arc::new(mock))
+        .remove("bar", &ui)
+        .unwrap();
+
+    assert!(target.exists());
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos.bar]"));
+}
+
+#[test]
+fn remove_keeps_mismatched_origin_directory() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    make_git_dir(&target);
+
+    let mut mock = MockCommandExecutor::new();
+    expect_git(
+        &mut mock,
+        git_args(&target, &["remote", "get-url", "origin"]),
+        "https://example.com/other.git",
+    );
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no().times(0);
+
+    RepoManager::new(&config, Arc::new(mock))
+        .remove("bar", &ui)
+        .unwrap();
+
+    assert!(target.exists());
+    // Entry removal survives the declined directory handling (mismatched origin).
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos.bar]"));
+}
+
+#[test]
+fn remove_without_local_directory_needs_no_prompt() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let mut ui = MockUserInteraction::new();
+    ui.expect_prompt_yes_no().times(0);
+
+    RepoManager::new(&config, Arc::new(MockCommandExecutor::new()))
+        .remove("bar", &ui)
+        .unwrap();
+
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos.bar]"));
+    // Removing the last entry must not leave a bare [repos] table behind.
+    assert!(!fs::read_to_string(&config.config_path)
+        .unwrap()
+        .contains("[repos]"));
+}
+
+#[test]
+fn list_present_repo_reports_branch_and_summary() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    make_git_dir(&target);
+
+    let mut mock = MockCommandExecutor::new();
+    expect_git(
+        &mut mock,
+        git_args(&target, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "main\n",
+    );
+    expect_git(
+        &mut mock,
+        git_args(&target, &["status", "-sb"]),
+        "## main...origin/main [ahead 1, behind 2]\n M file\n",
+    );
+
+    RepoManager::new(&config, Arc::new(mock)).list().unwrap();
+}
+
+#[test]
+fn list_degrades_when_git_introspection_fails() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("bar", "https://example.com/bar.git")]);
+    let target = config.stages_dir.join("bar");
+    make_git_dir(&target);
+
+    let mut mock = MockCommandExecutor::new();
+    // rev-parse exits non-zero; `status -sb` must never be reached (no
+    // expectation for it, so any status call would panic and fail the test).
+    mock.expect_execute()
+        .times(1)
+        .withf(|command: &str, args: &[String]| {
+            command == "git" && args.contains(&"rev-parse".to_string())
+        })
+        .returning(|_, _| Ok(create_failure_output("fatal: not a git repository")));
+
+    RepoManager::new(&config, Arc::new(mock)).list().unwrap();
+}
+
+#[test]
+fn list_missing_repo_invokes_no_git() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("ghost", "https://example.com/ghost.git")]);
+    let mock = MockCommandExecutor::new();
+    // No expectations: missing repos must not invoke git.
+
+    RepoManager::new(&config, Arc::new(mock)).list().unwrap();
+}
+
+#[test]
+fn list_invalid_repo_invokes_no_git() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[("broken", "https://example.com/broken.git")]);
+    fs::create_dir_all(config.stages_dir.join("broken")).unwrap();
+    let mock = MockCommandExecutor::new();
+    // No expectations: invalid repos must not invoke git.
+
+    RepoManager::new(&config, Arc::new(mock)).list().unwrap();
+}
+
+#[test]
+fn list_no_repos_succeeds() {
+    let temp = TempDir::new().unwrap();
+    let config = repo_config(&temp, &[]);
+    RepoManager::new(&config, Arc::new(MockCommandExecutor::new()))
+        .list()
         .unwrap();
 }
