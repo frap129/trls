@@ -873,3 +873,141 @@ fn test_image_build_flag_does_not_consume_next_value() {
         "Expected --image to be recognized as separate flag, got: {stderr_str}"
     );
 }
+
+// ============================================================================
+// Stage repo CLI tests (real binary; no git/podman required)
+// ============================================================================
+
+/// Writes a config file whose `[environment].stages_dir` is a temp subdir.
+fn write_repo_cli_config(temp_dir: &TempDir, repos: &[(&str, &str)]) -> std::path::PathBuf {
+    let stages_dir = temp_dir.path().join("stages");
+    std::fs::create_dir_all(&stages_dir).unwrap();
+    let mut content = format!(
+        "[build]\nbuilder_tag = \"cli-builder\"\nrootfs_tag = \"cli-rootfs\"\n\n[environment]\nstages_dir = \"{}\"\n",
+        stages_dir.display()
+    );
+    for (name, url) in repos {
+        content.push_str(&format!("\n[repos.{name}]\nurl = \"{url}\"\n"));
+    }
+    let config_path = temp_dir.path().join("trellis.toml");
+    std::fs::write(&config_path, content).unwrap();
+    config_path
+}
+
+#[test]
+fn test_repo_list_reports_missing_state() {
+    let temp_dir = TempDir::new().unwrap();
+    let config_path =
+        write_repo_cli_config(&temp_dir, &[("ghost", "https://example.com/ghost.git")]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args(["repo", "list"]);
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("ghost: missing"))
+        .stdout(predicate::str::contains(
+            "url: https://example.com/ghost.git",
+        ));
+}
+
+#[test]
+fn test_repo_list_reports_invalid_state() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    std::fs::create_dir_all(stages_dir.join("broken")).unwrap();
+    let config_path =
+        write_repo_cli_config(&temp_dir, &[("broken", "https://example.com/broken.git")]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args(["repo", "list"]);
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::contains("broken: invalid"));
+}
+
+#[test]
+fn test_repo_sync_without_repos_succeeds() {
+    let temp_dir = TempDir::new().unwrap();
+    let config_path = write_repo_cli_config(&temp_dir, &[]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args(["repo", "sync"]);
+    cmd.assert().success().stdout(predicate::str::contains(
+        "No repos configured, nothing to sync",
+    ));
+}
+
+#[test]
+fn test_repo_remove_unknown_name_fails() {
+    let temp_dir = TempDir::new().unwrap();
+    let config_path = write_repo_cli_config(&temp_dir, &[]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args(["repo", "remove", "ghost"]);
+    cmd.assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("is not configured"));
+}
+
+#[test]
+fn test_repo_add_requires_url_argument() {
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check").args(["repo", "add"]);
+    cmd.assert()
+        .failure()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "required arguments were not provided",
+        ));
+}
+
+#[test]
+fn test_repo_add_rejects_duplicate_name_without_cloning() {
+    let temp_dir = TempDir::new().unwrap();
+    let config_path = write_repo_cli_config(&temp_dir, &[("bar", "https://example.com/bar.git")]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args(["repo", "add", "https://example.com/bar.git"]);
+    cmd.assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("already configured"));
+}
+
+#[test]
+fn test_repo_add_rejects_invalid_name_without_cloning() {
+    let temp_dir = TempDir::new().unwrap();
+    let config_path = write_repo_cli_config(&temp_dir, &[]);
+
+    let mut cmd = Command::cargo_bin("trls").unwrap();
+    cmd.arg("--skip-root-check")
+        .arg("--config-path")
+        .arg(&config_path)
+        .args([
+            "repo",
+            "add",
+            "https://example.com/bar.git",
+            "--name",
+            "bad/name",
+        ]);
+    cmd.assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("must not contain '/'"));
+}

@@ -41,3 +41,13 @@ fn test_update_help_snapshot() {
 fn test_build_builder_help_snapshot() {
     assert_cmd_snapshot!(trls_cmd().args(["build-builder", "--help"]));
 }
+
+#[test]
+fn test_repo_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["repo", "--help"]));
+}
+
+#[test]
+fn test_repo_add_help_snapshot() {
+    assert_cmd_snapshot!(trls_cmd().args(["repo", "add", "--help"]));
+}

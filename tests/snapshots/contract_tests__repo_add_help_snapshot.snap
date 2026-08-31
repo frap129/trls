@@ -1,0 +1,24 @@
+---
+source: tests/contract_tests.rs
+info:
+  program: trls
+  args:
+    - repo
+    - add
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Add a stage repo to config and clone it
+
+Usage: trls repo add [OPTIONS] <URL>
+
+Arguments:
+  <URL>  Git URL of the stage repo
+
+Options:
+      --name <NAME>  Override the derived repo name
+  -h, --help         Print help
+
+----- stderr -----

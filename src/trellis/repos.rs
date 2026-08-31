@@ -5,10 +5,6 @@
 //! through the [`CommandExecutor`] abstraction, keeping this module testable
 //! with mocked executors and free of new dependencies.
 
-// Staged implementation: `add` is not yet wired to the CLI and sync/remove/list
-// arrive in later tasks, so the module is unused in the binary target until then.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;

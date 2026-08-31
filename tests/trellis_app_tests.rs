@@ -74,7 +74,10 @@ fn set_stages_dir(command: &mut Commands, dir: PathBuf) {
         | Commands::BuildBuilder { build_args } => {
             build_args.stages_dir = Some(dir);
         }
-        Commands::Clean { .. } | Commands::Run { .. } | Commands::Image { .. } => {}
+        Commands::Clean { .. }
+        | Commands::Run { .. }
+        | Commands::Image { .. }
+        | Commands::Repo { .. } => {}
     }
 }
 

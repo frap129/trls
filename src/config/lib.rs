@@ -189,7 +189,7 @@ impl TrellisConfig {
             Commands::BuildBuilder { build_args } => (Some(build_args), None, None),
             Commands::Run { tag_args, .. } => (None, None, Some(tag_args)),
             Commands::Image { tag_args, .. } => (None, None, Some(tag_args)),
-            Commands::Clean { .. } => (None, None, None),
+            Commands::Clean { .. } | Commands::Repo { .. } => (None, None, None),
         }
     }
 

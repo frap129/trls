@@ -147,6 +147,11 @@ pub enum Commands {
         #[command(flatten)]
         tag_args: RootfsTagArgs,
     },
+    /// Manage stage repos declared in the config
+    Repo {
+        #[command(subcommand)]
+        command: RepoCommands,
+    },
     /// Generate a bootable disk image from a built container
     Image {
         /// Build the rootfs container before generating the disk image
@@ -176,4 +181,25 @@ pub enum Commands {
         #[command(flatten)]
         tag_args: RootfsTagArgs,
     },
+}
+
+#[derive(Subcommand, Clone, Debug)]
+pub enum RepoCommands {
+    /// Add a stage repo to config and clone it
+    Add {
+        /// Git URL of the stage repo
+        url: String,
+        /// Override the derived repo name
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Sync (clone missing / pull --ff-only) all configured repos
+    Sync,
+    /// Remove a repo from config (optionally deleting its clone)
+    Remove {
+        /// Name of the configured repo
+        name: String,
+    },
+    /// List configured repos and their local state
+    List,
 }

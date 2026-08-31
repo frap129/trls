@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::{
-    cli::{Cli, Commands},
+    cli::{Cli, Commands, RepoCommands},
     config::{ConfigValidator, StageType, TrellisConfig},
 };
 
@@ -198,6 +198,12 @@ impl TrellisApp {
             Commands::Run { args, .. } => trellis.run_rootfs_container(args),
             Commands::Clean { .. } => trellis.clean(),
             Commands::Update { .. } => trellis.update(),
+            Commands::Repo { command } => match command {
+                RepoCommands::Add { url, name } => trellis.repo_add(url, name.as_deref()),
+                RepoCommands::Sync => trellis.repo_sync_all(),
+                RepoCommands::Remove { name } => trellis.repo_remove(name),
+                RepoCommands::List => trellis.repo_list(),
+            },
             Commands::Image {
                 build,
                 image,
@@ -224,6 +230,7 @@ pub struct Trellis<'a> {
     builder: ContainerBuilder<'a>,
     cleaner: ImageCleaner<'a>,
     runner: ContainerRunner<'a>,
+    repo_manager: RepoManager<'a>,
     executor: Arc<dyn CommandExecutor>,
     user_interaction: Arc<dyn UserInteraction>,
 }
@@ -260,6 +267,7 @@ impl<'a> Trellis<'a> {
             builder: ContainerBuilder::new(config, Arc::clone(&executor)),
             cleaner: ImageCleaner::new(config, Arc::clone(&executor)),
             runner: ContainerRunner::new(config, Arc::clone(&executor)),
+            repo_manager: RepoManager::new(config, Arc::clone(&executor)),
             executor,
             user_interaction,
         }
@@ -510,6 +518,27 @@ impl<'a> Trellis<'a> {
     pub fn update(&self) -> Result<()> {
         self.build_rootfs_container()?;
         self.runner.run_bootc_upgrade()
+    }
+
+    /// Adds and clones a stage repo into `stages_dir`.
+    pub fn repo_add(&self, url: &str, name: Option<&str>) -> Result<()> {
+        self.repo_manager.add(url, name)
+    }
+
+    /// Syncs (clone missing / pull `--ff-only`) all configured stage repos.
+    pub fn repo_sync_all(&self) -> Result<()> {
+        self.repo_manager.sync_all()
+    }
+
+    /// Removes a stage repo from config, prompting before deleting its clone.
+    pub fn repo_remove(&self, name: &str) -> Result<()> {
+        self.repo_manager
+            .remove(name, self.user_interaction.as_ref())
+    }
+
+    /// Prints the configured stage repos and their local state.
+    pub fn repo_list(&self) -> Result<()> {
+        self.repo_manager.list()
     }
 
     /// Generate a bootable disk image from a container image.
