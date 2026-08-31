@@ -20,5 +20,5 @@ pub mod trellis;
 pub use crate::trellis::discovery::ContainerfileDiscovery;
 pub use crate::trellis::{
     ContainerBuilder, ContainerRunner, ImageCleaner, NonInteractiveUserInteraction,
-    RealUserInteraction, Trellis, TrellisApp, UserInteraction,
+    RealUserInteraction, RepoManager, Trellis, TrellisApp, UserInteraction,
 };

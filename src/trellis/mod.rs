@@ -5,6 +5,7 @@
 //! - `cleaner`: Image cleanup and management
 //! - `runner`: Container execution
 //! - `discovery`: Containerfile discovery logic
+//! - `repos`: Stage repo management (add/sync/remove/list)
 
 use anyhow::{anyhow, Context, Result};
 use std::path::PathBuf;
@@ -70,6 +71,7 @@ pub mod errors;
 pub mod execution;
 pub mod executor;
 pub mod image_generator;
+pub mod repos;
 pub mod resume;
 pub mod runner;
 
@@ -77,6 +79,8 @@ pub use builder::ContainerBuilder;
 pub use cleaner::ImageCleaner;
 #[allow(unused_imports)] // Re-exported for public API; used by callers outside this crate
 pub use image_generator::{default_output_path, resolve_image_tag};
+#[allow(unused_imports)] // Re-exported for public API; used by callers outside this crate
+pub use repos::RepoManager;
 pub use runner::ContainerRunner;
 
 /// Main application struct that coordinates all trellis operations.
