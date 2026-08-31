@@ -24,6 +24,10 @@ test-verbose:
 test-one TEST:
     cargo test {{TEST}}
 
+# Run real-git stage repo integration tests (requires git; no network)
+test-repos:
+    cargo test --test repo_git_integration_tests -- --ignored
+
 # Generate test coverage report
 coverage:
     cargo tarpaulin --out Html --output-dir coverage/ --exclude-files "src/main.rs" "tests/*"
