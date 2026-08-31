@@ -348,3 +348,60 @@ fn test_default_podman_build_cache_is_false() {
         "Default should be false for podman_build_cache"
     );
 }
+
+// ============================================================================
+// stage repo config tests
+// ============================================================================
+
+#[test]
+fn test_repos_passthrough_from_config_file() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    fs::create_dir_all(&stages_dir).unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    fs::write(
+        &config_path,
+        format!(
+            "[build]\nrootfs_stages = [\"base\"]\n\n[environment]\nstages_dir = \"{}\"\n\n[repos.alpha]\nurl = \"https://example.com/alpha.git\"\n\n[repos.beta]\nurl = \"git@github.com:bar/beta.git\"\n",
+            stages_dir.display()
+        ),
+    )
+    .unwrap();
+
+    let cli = create_test_cli(Some(config_path.clone()), None, None, Some(stages_dir));
+    let config = TrellisConfig::new(cli).unwrap();
+
+    assert_eq!(config.repos.len(), 2);
+    assert_eq!(config.repos["alpha"].url, "https://example.com/alpha.git");
+    assert_eq!(config.repos["beta"].url, "git@github.com:bar/beta.git");
+    assert_eq!(config.config_path, config_path);
+}
+
+#[test]
+fn test_repos_empty_and_repo_sync_false_by_default() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    fs::create_dir_all(&stages_dir).unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    fs::write(&config_path, "[build]\n").unwrap();
+
+    let cli = create_test_cli(Some(config_path), None, None, Some(stages_dir));
+    let config = TrellisConfig::new(cli).unwrap();
+
+    assert!(config.repos.is_empty());
+    assert!(!config.repo_sync);
+}
+
+#[test]
+fn test_repo_sync_from_config_file() {
+    let temp_dir = TempDir::new().unwrap();
+    let stages_dir = temp_dir.path().join("stages");
+    fs::create_dir_all(&stages_dir).unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    fs::write(&config_path, "[build]\nrepo_sync = true\n").unwrap();
+
+    let cli = create_test_cli(Some(config_path), None, None, Some(stages_dir));
+    let config = TrellisConfig::new(cli).unwrap();
+
+    assert!(config.repo_sync);
+}

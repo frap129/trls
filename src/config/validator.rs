@@ -153,6 +153,7 @@ impl ConfigValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
     use tempfile::TempDir;
 
@@ -183,6 +184,9 @@ mod tests {
             resume: false,
             force_resume: false,
             resume_from: None,
+            repos: BTreeMap::new(),
+            repo_sync: false,
+            config_path: PathBuf::new(),
         };
         (config, temp_dir)
     }

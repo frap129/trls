@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use trellis::config::TrellisConfig;
 
@@ -176,5 +177,8 @@ pub fn create_test_config(stages_dir: &Path) -> TrellisConfig {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     }
 }

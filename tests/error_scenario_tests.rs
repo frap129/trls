@@ -1,7 +1,9 @@
 mod common;
 
 use common::*;
+use std::collections::BTreeMap;
 use std::fs;
+use std::path::PathBuf;
 use tempfile::TempDir;
 use trellis::{
     cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
@@ -76,6 +78,9 @@ fn test_missing_containerfile_error() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -173,6 +178,9 @@ fn test_nonexistent_cache_directory_parent() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     // This test validates that the cache directory creation logic
@@ -222,6 +230,9 @@ fn test_containerfile_discovery_with_symlinks() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let discovery = ContainerfileDiscovery::new(&config);
@@ -293,6 +304,9 @@ fn test_readonly_cache_directory() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     // The builder should detect the readonly cache directory
@@ -334,6 +348,9 @@ fn test_image_filtering_logic() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());

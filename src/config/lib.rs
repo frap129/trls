@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -17,13 +18,21 @@ use super::merger::{
 };
 use super::validator::ConfigValidator;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct Config {
     pub build: Option<BuildConfig>,
     pub environment: Option<EnvironmentConfig>,
+    /// Stage repos declared as `[repos.<name>]` tables.
+    pub repos: Option<BTreeMap<String, RepoConfig>>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+/// A single stage repo entry under `[repos.<name>]`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct RepoConfig {
+    pub url: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct BuildConfig {
     pub builder_stages: Option<Vec<String>>,
     pub rootfs_stages: Option<Vec<String>>,
@@ -34,9 +43,11 @@ pub struct BuildConfig {
     pub auto_clean: Option<bool>,
     pub extra_contexts: Option<Vec<String>>,
     pub extra_mounts: Option<Vec<PathBuf>>,
+    /// Auto-sync stage repos before `update` builds.
+    pub repo_sync: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 pub struct EnvironmentConfig {
     pub pacman_cache: Option<PathBuf>,
     pub aur_cache: Option<PathBuf>,
@@ -57,6 +68,7 @@ impl Default for Config {
                 auto_clean: Some(false),
                 extra_contexts: None,
                 extra_mounts: None,
+                repo_sync: None,
             }),
             environment: Some(EnvironmentConfig {
                 pacman_cache: Some(PathBuf::from(paths::DEFAULT_PACMAN_CACHE)),
@@ -64,6 +76,7 @@ impl Default for Config {
                 stages_dir: None,
                 hooks_dir: Some(PathBuf::from(paths::DEFAULT_HOOKS_DIR)),
             }),
+            repos: None,
         }
     }
 }
@@ -90,6 +103,19 @@ pub struct TrellisConfig {
     pub force_resume: bool,
     /// Target stage name for --resume-from (overrides auto-detection)
     pub resume_from: Option<String>,
+    /// Stage repos from `[repos.<name>]` config tables (empty when unset; never CLI-set).
+    // Consumed in later staged tasks (repo management / update sync); unused for now.
+    #[allow(dead_code)]
+    pub repos: BTreeMap<String, RepoConfig>,
+    /// Whether `update` auto-syncs stage repos before building.
+    /// Precedence: CLI `--repo-sync` > `[build].repo_sync` > default `false`.
+    // CLI override wired in a later task; unused for now.
+    #[allow(dead_code)]
+    pub repo_sync: bool,
+    /// Resolved config file path used at load time (CLI override or default).
+    // Consumed in later staged tasks; unused for now.
+    #[allow(dead_code)]
+    pub config_path: PathBuf,
 }
 
 impl TrellisConfig {
@@ -120,7 +146,14 @@ impl TrellisConfig {
         let (build_args, rootfs_args, tag_args) = Self::extract_build_args(&cli.command);
 
         // Step 4: Merge CLI, file, and default values
-        let config = Self::merge_configs(&cli, build_args, rootfs_args, tag_args, &file_config);
+        let config = Self::merge_configs(
+            &cli,
+            build_args,
+            rootfs_args,
+            tag_args,
+            &file_config,
+            &config_path,
+        );
 
         // Step 5: Validate the complete configuration
         ConfigValidator::validate_complete(&config)?;
@@ -201,6 +234,7 @@ impl TrellisConfig {
         rootfs_args: Option<&RootfsBuildArgs>,
         tag_args: Option<&RootfsTagArgs>,
         file_config: &Config,
+        config_path: &Path,
     ) -> Self {
         let build_config = file_config.build.as_ref();
         let env_config = file_config.environment.as_ref();
@@ -290,6 +324,10 @@ impl TrellisConfig {
             resume: false,
             force_resume: false,
             resume_from: None,
+            repos: file_config.repos.clone().unwrap_or_default(),
+            // CLI --repo-sync override is applied on top of this value in a later task.
+            repo_sync: build_config.and_then(|b| b.repo_sync).unwrap_or(false),
+            config_path: config_path.to_path_buf(),
         }
     }
 
@@ -315,5 +353,53 @@ impl TrellisConfig {
         field_getter: fn(&EnvironmentConfig) -> &Option<T>,
     ) -> Option<T> {
         env_config.and_then(|e| field_getter(e).clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_repos_config_round_trip() {
+        let input = r#"
+[build]
+repo_sync = true
+
+[repos.alpha]
+url = "https://example.com/alpha.git"
+
+[repos.beta]
+url = "git@github.com:bar/beta.git"
+"#;
+        let config: Config = toml::from_str(input).unwrap();
+        let repos = config.repos.as_ref().unwrap();
+        assert_eq!(repos.len(), 2);
+        assert_eq!(repos["beta"].url, "git@github.com:bar/beta.git");
+        assert_eq!(config.build.as_ref().unwrap().repo_sync, Some(true));
+
+        let serialized = toml::to_string(&config).unwrap();
+        let reparsed: Config = toml::from_str(&serialized).unwrap();
+        assert_eq!(reparsed, config);
+
+        // BTreeMap yields deterministic, alphabetical `[repos.<name>]` tables.
+        let alpha = serialized.find("[repos.alpha]").unwrap();
+        let beta = serialized.find("[repos.beta]").unwrap();
+        assert!(alpha < beta);
+    }
+
+    #[test]
+    fn test_repos_absent_parses_as_none() {
+        let config: Config = toml::from_str("[build]\nbuilder_tag = \"t\"\n").unwrap();
+        assert!(config.repos.is_none());
+    }
+
+    #[test]
+    fn test_duplicate_repo_tables_rejected_by_toml() {
+        let result = toml::from_str::<Config>("[repos.a]\nurl = \"x\"\n\n[repos.a]\nurl = \"y\"\n");
+        assert!(
+            result.is_err(),
+            "duplicate [repos.a] tables must fail TOML parsing"
+        );
     }
 }

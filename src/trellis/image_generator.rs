@@ -841,6 +841,7 @@ impl<'a> TrellisMessaging for ImageGenerator<'a> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -870,6 +871,9 @@ mod tests {
             resume: false,
             force_resume: false,
             resume_from: None,
+            repos: BTreeMap::new(),
+            repo_sync: false,
+            config_path: PathBuf::new(),
         }
     }
 

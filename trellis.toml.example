@@ -9,6 +9,8 @@ builder_tag = "trellis-builder"
 rootfs_tag = "trellis-rootfs"
 podman_build_cache = false
 auto_clean = true
+# Sync stage repos before `trls update` builds (CLI: --repo-sync)
+repo_sync = false
 extra_contexts = []
 extra_mounts = []
 
@@ -17,3 +19,7 @@ pacman_cache = "/var/cache/pacman/pkg"
 aur_cache = "/var/cache/trellis/aur"
 stages_dir = "/var/lib/trellis/stages"
 hooks_dir = "/etc/trellis/hooks.d"
+
+# Stage repos cloned into `stages_dir` and managed with `trls repo ...`
+# [repos.trellis-stages]
+# url = "git@github.com:frap129/trellis-rootfs-stages.git"

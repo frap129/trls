@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -497,6 +498,9 @@ fn test_rootfs_base_functionality_first_stage() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -534,6 +538,9 @@ fn test_rootfs_base_functionality_subsequent_stages() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -570,6 +577,9 @@ fn test_rootfs_base_with_default_scratch() {
         resume: false,
         force_resume: false,
         resume_from: None,
+        repos: BTreeMap::new(),
+        repo_sync: false,
+        config_path: PathBuf::new(),
     };
 
     let executor = std::sync::Arc::new(RealCommandExecutor::new());
@@ -613,6 +623,9 @@ fn test_rootfs_base_with_custom_images() {
             resume: false,
             force_resume: false,
             resume_from: None,
+            repos: BTreeMap::new(),
+            repo_sync: false,
+            config_path: PathBuf::new(),
         };
 
         let executor = std::sync::Arc::new(RealCommandExecutor::new());
