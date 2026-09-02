@@ -16,6 +16,12 @@ use anyhow::{Context, Result};
 use super::{common::TrellisMessaging, executor::CommandExecutor, UserInteraction};
 use crate::config::{Config, RepoConfig, TrellisConfig};
 
+/// Per-invocation git config that treats every repository as trusted
+/// regardless of directory ownership. Trellis runs as root while repos live
+/// under a user-owned `stages_dir`; without this, git refuses to operate in
+/// the repo ("dubious ownership"). Never persisted to any gitconfig.
+const GIT_OWNERSHIP_ARGS: [&str; 2] = ["-c", "safe.directory=*"];
+
 /// Local state of a configured repo's target directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepoState {
@@ -273,11 +279,15 @@ impl<'a> RepoManager<'a> {
         }
     }
 
-    /// Runs `git -C <stages_dir/<repo_name>> <args...>`.
+    /// Runs `git -c safe.directory=* -C <stages_dir/<repo_name>> <args...>`.
     fn git_at(&self, repo_name: &str, args: &[&str]) -> Result<Output> {
         let path = self.repo_path(repo_name);
         let path_str = path.to_string_lossy().to_string();
-        let mut full_args = vec!["-C".to_string(), path_str];
+        let mut full_args: Vec<String> = GIT_OWNERSHIP_ARGS
+            .iter()
+            .map(|arg| arg.to_string())
+            .collect();
+        full_args.extend(["-C".to_string(), path_str]);
         full_args.extend(args.iter().map(|arg| arg.to_string()));
         self.executor.execute("git", &full_args)
     }
@@ -294,14 +304,19 @@ impl<'a> RepoManager<'a> {
         (!url.is_empty()).then_some(url)
     }
 
-    /// Clones `url` into `stages_dir/<repo_name>` (`git clone <url> <path>`).
+    /// Clones `url` into `stages_dir/<repo_name>`
+    /// (`git -c safe.directory=* clone <url> <path>`).
     fn clone_repo(&self, repo_name: &str, url: &str) -> Result<()> {
         let target = self.repo_path(repo_name);
-        let args = vec![
-            "clone".to_string(),
-            url.to_string(),
-            target.to_string_lossy().to_string(),
-        ];
+        let args: Vec<String> = GIT_OWNERSHIP_ARGS
+            .iter()
+            .map(|arg| arg.to_string())
+            .chain([
+                "clone".to_string(),
+                url.to_string(),
+                target.to_string_lossy().to_string(),
+            ])
+            .collect();
         let output = self
             .executor
             .execute("git", &args)

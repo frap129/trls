@@ -51,10 +51,12 @@ fn app_repo_sync_dispatches_clone_to_manager() {
         .times(1)
         .withf(move |command: &str, args: &[String]| {
             command == "git"
-                && args.len() == 3
-                && args[0] == "clone"
-                && args[1] == "https://example.com/alpha.git"
-                && args[2] == target.to_string_lossy()
+                && args.len() == 5
+                && args[0] == "-c"
+                && args[1] == "safe.directory=*"
+                && args[2] == "clone"
+                && args[3] == "https://example.com/alpha.git"
+                && args[4] == target.to_string_lossy()
         })
         .returning(|_, _| Ok(create_success_output("")));
 
@@ -105,12 +107,14 @@ fn app_repo_remove_prompts_and_deletes_clone() {
         .times(1)
         .withf(move |command: &str, args: &[String]| {
             command == "git"
-                && args.len() == 5
-                && args[0] == "-C"
-                && args[1] == expected_target.to_string_lossy()
-                && args[2] == "remote"
-                && args[3] == "get-url"
-                && args[4] == "origin"
+                && args.len() == 7
+                && args[0] == "-c"
+                && args[1] == "safe.directory=*"
+                && args[2] == "-C"
+                && args[3] == expected_target.to_string_lossy()
+                && args[4] == "remote"
+                && args[5] == "get-url"
+                && args[6] == "origin"
         })
         .returning(|_, _| Ok(create_success_output("https://example.com/bar.git\n")));
 
@@ -201,10 +205,12 @@ fn update_syncs_repos_before_building() {
         .times(1)
         .withf(move |command: &str, args: &[String]| {
             command == "git"
-                && args.len() == 3
-                && args[0] == "clone"
-                && args[1] == "https://example.com/alpha.git"
-                && args[2] == target_clone.to_string_lossy()
+                && args.len() == 5
+                && args[0] == "-c"
+                && args[1] == "safe.directory=*"
+                && args[2] == "clone"
+                && args[3] == "https://example.com/alpha.git"
+                && args[4] == target_clone.to_string_lossy()
         })
         .returning(move |_, _| {
             order_git.lock().unwrap().push("git clone".to_string());

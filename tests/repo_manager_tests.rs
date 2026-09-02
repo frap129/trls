@@ -55,9 +55,11 @@ fn make_git_dir(dir: &Path) {
     fs::create_dir_all(dir.join(".git")).unwrap();
 }
 
-/// Builds the exact arg vector `git -C <path> <args...>` produces.
+/// Builds the exact arg vector `git -c safe.directory=* -C <path> <args...>`
+/// produces.
 fn git_args(path: &Path, args: &[&str]) -> Vec<String> {
-    let mut full = vec!["-C".to_string(), path.to_string_lossy().to_string()];
+    let mut full = vec!["-c".to_string(), "safe.directory=*".to_string()];
+    full.extend(["-C".to_string(), path.to_string_lossy().to_string()]);
     full.extend(args.iter().map(|a| a.to_string()));
     full
 }
@@ -83,11 +85,16 @@ fn add_clones_missing_repo_and_records_config() {
     let mut mock = MockCommandExecutor::new();
     expect_git(
         &mut mock,
-        vec![
-            "clone".to_string(),
-            url.to_string(),
-            target.to_string_lossy().to_string(),
-        ],
+        [
+            "-c",
+            "safe.directory=*",
+            "clone",
+            url,
+            target.to_string_lossy().to_string().as_str(),
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect(),
         "Cloning into 'bar'...",
     );
 
@@ -112,11 +119,16 @@ fn add_uses_explicit_name_when_given() {
     let mut mock = MockCommandExecutor::new();
     expect_git(
         &mut mock,
-        vec![
-            "clone".to_string(),
-            url.to_string(),
-            target.to_string_lossy().to_string(),
-        ],
+        [
+            "-c",
+            "safe.directory=*",
+            "clone",
+            url,
+            target.to_string_lossy().to_string().as_str(),
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect(),
         "",
     );
 
@@ -248,6 +260,8 @@ fn add_errors_when_config_file_is_missing() {
     expect_git(
         &mut mock,
         vec![
+            "-c".to_string(),
+            "safe.directory=*".to_string(),
             "clone".to_string(),
             url.to_string(),
             target.to_string_lossy().to_string(),
@@ -281,6 +295,8 @@ fn sync_all_clones_missing_and_pulls_present() {
     expect_git(
         &mut mock,
         vec![
+            "-c".to_string(),
+            "safe.directory=*".to_string(),
             "clone".to_string(),
             "https://example.com/alpha.git".to_string(),
             alpha_target.to_string_lossy().to_string(),
@@ -324,7 +340,10 @@ fn sync_all_attempts_every_repo_and_aggregates_failures() {
         .returning(move |command: &str, args: &[String]| {
             assert_eq!(command, "git");
             recorded.lock().unwrap().push(args.to_vec());
-            if args.first().map(String::as_str) == Some("clone") {
+            if args.first().map(String::as_str) == Some("-c")
+                && args.get(1).map(String::as_str) == Some("safe.directory=*")
+                && args.get(2).map(String::as_str) == Some("clone")
+            {
                 Ok(create_success_output(""))
             } else {
                 Ok(create_failure_output(
@@ -345,7 +364,7 @@ fn sync_all_attempts_every_repo_and_aggregates_failures() {
     assert_eq!(calls.len(), 3);
     assert!(calls[0].contains(&"-C".to_string()) && calls[0].iter().any(|a| a.contains("alpha")));
     assert!(calls[1].contains(&"-C".to_string()) && calls[1].iter().any(|a| a.contains("beta")));
-    assert_eq!(calls[2].first().map(String::as_str), Some("clone"));
+    assert_eq!(calls[2].get(2).map(String::as_str), Some("clone"));
     assert!(calls[2].iter().any(|a| a.contains("gamma")));
 }
 
