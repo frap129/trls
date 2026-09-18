@@ -103,6 +103,9 @@ pub struct TrellisConfig {
     pub force_resume: bool,
     /// Target stage name for --resume-from (overrides auto-detection)
     pub resume_from: Option<String>,
+    /// Whether the active command is `trls update` (false in `merge_configs`,
+    /// set to `true` in `TrellisApp::apply_command_flags`).
+    pub update_command: bool,
     /// Stage repos from `[repos.<name>]` config tables (empty when unset; never CLI-set).
     /// Synced by `RepoManager` before `update` builds when `repo_sync` is enabled.
     pub repos: BTreeMap<String, RepoConfig>,
@@ -321,6 +324,7 @@ impl TrellisConfig {
             resume: false,
             force_resume: false,
             resume_from: None,
+            update_command: false,
             repos: file_config.repos.clone().unwrap_or_default(),
             // Mirrored in TrellisApp::apply_command_flags (idempotent second
             // application) — keep in sync.

@@ -520,6 +520,7 @@ mod tests {
             resume: false,
             force_resume: false,
             resume_from: None,
+            update_command: false,
             repos: BTreeMap::new(),
             repo_sync: false,
             config_path: PathBuf::new(),

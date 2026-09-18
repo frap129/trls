@@ -5,7 +5,7 @@
 mod common;
 
 use common::{create_test_config, mocks::*, TestVariation};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use trellis::trellis::{
     builder::{BuildType, ContainerBuilder},
@@ -785,4 +785,166 @@ fn test_full_build_command_has_label_with_other_flags() {
         "Should have io.trellis.managed=true label value, got: {:?}",
         args
     );
+}
+
+#[test]
+fn test_stage_failure_footer_suggests_resume_from_previous_stage() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+    let config = create_test_config(temp_dir.path());
+
+    let calls = Arc::new(Mutex::new(0));
+    let calls_stream = Arc::clone(&calls);
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(2)
+        .returning(move |_| {
+            let mut count = calls_stream.lock().unwrap();
+            *count += 1;
+            if *count == 1 {
+                Ok(create_success_streaming())
+            } else {
+                Ok(create_failure_streaming("no space left on device"))
+            }
+        });
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string(), "final".to_string()];
+    let error = builder
+        .build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs, None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.ends_with(
+            "Build failed during stage final. Once the issue is resolved, resume build with 'trls build --resume-from base'."
+        ),
+        "footer must be appended after the original error: {error}"
+    );
+    assert!(
+        error.contains("no space left on device"),
+        "original error text must be preserved: {error}"
+    );
+}
+
+#[test]
+fn test_stage_failure_footer_first_stage_suggests_rerun() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+    let config = create_test_config(temp_dir.path());
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .returning(|_| Ok(create_failure_streaming("no space left on device")));
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string(), "final".to_string()];
+    let error = builder
+        .build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs, None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.ends_with(
+            "Build failed during stage base. Once the issue is resolved, re-run 'trls build'."
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn test_stage_failure_footer_first_stage_of_resumed_build_suggests_resume() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+    let mut config = create_test_config(temp_dir.path());
+    config.resume = true;
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .returning(|_| Ok(create_failure_streaming("no space left on device")));
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string(), "final".to_string()];
+    let error = builder
+        .build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs, None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.ends_with(
+            "Build failed during stage base. Once the issue is resolved, resume build with 'trls build --resume'."
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn test_stage_failure_footer_uses_update_verb_for_update_command() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+    let mut config = create_test_config(temp_dir.path());
+    config.update_command = true;
+
+    let calls = Arc::new(Mutex::new(0));
+    let calls_stream = Arc::clone(&calls);
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(2)
+        .returning(move |_| {
+            let mut count = calls_stream.lock().unwrap();
+            *count += 1;
+            if *count == 1 {
+                Ok(create_success_streaming())
+            } else {
+                Ok(create_failure_streaming("no space left on device"))
+            }
+        });
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string(), "final".to_string()];
+    let error = builder
+        .build_multistage_container("stage", "test-rootfs", &stages, BuildType::Rootfs, None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.ends_with(
+            "Build failed during stage final. Once the issue is resolved, resume build with 'trls update --resume-from base'."
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn test_stage_failure_footer_builder_type_suggests_build_builder_rerun() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base"]);
+    let config = create_test_config(temp_dir.path());
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(1)
+        .returning(|_| Ok(create_failure_streaming("no space left on device")));
+
+    let builder = ContainerBuilder::new(&config, Arc::new(mock_executor));
+    let stages = vec!["base".to_string()];
+    let error = builder
+        .build_multistage_container("builder", "test-builder", &stages, BuildType::Builder, None)
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        error.ends_with(
+            "Builder build failed during stage base. Once the issue is resolved, re-run 'trls build-builder'."
+        ),
+        "{error}"
+    );
+    assert!(error.contains("no space left on device"), "{error}");
 }

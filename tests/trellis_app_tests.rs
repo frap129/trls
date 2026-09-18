@@ -6,7 +6,7 @@ mod common;
 
 use common::mocks::*;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use trellis::{
     cli::{Cli, Commands, RootfsBuildArgs, RootfsTagArgs, SharedBuildArgs},
@@ -1762,5 +1762,98 @@ fn test_update_resume_from_valid_stage() {
         result.is_ok(),
         "Update with --resume-from=base should succeed: {:?}",
         result.unwrap_err()
+    );
+}
+
+#[test]
+fn test_build_failure_error_contains_resume_footer() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+
+    let mut command = create_default_build_command();
+    if let Commands::Build { rootfs_args, .. } = &mut command {
+        rootfs_args.rootfs_stages = vec!["base".to_string(), "final".to_string()];
+    }
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .returning(|_| Ok(create_success_output("localhost/test-builder:latest\n")));
+    let calls = Arc::new(Mutex::new(0));
+    let calls_stream = Arc::clone(&calls);
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(2)
+        .returning(move |_| {
+            let mut count = calls_stream.lock().unwrap();
+            *count += 1;
+            if *count == 1 {
+                Ok(create_success_streaming())
+            } else {
+                Ok(create_failure_streaming("no space left on device"))
+            }
+        });
+
+    let app = TrellisApp::with_executor(cli, Arc::new(mock_executor)).unwrap();
+    let error = app.run().unwrap_err().to_string();
+
+    assert!(
+        error.contains(
+            "Build failed during stage final. Once the issue is resolved, resume build with 'trls build --resume-from base'."
+        ),
+        "{error}"
+    );
+    assert!(error.contains("no space left on device"), "{error}");
+}
+
+#[test]
+fn test_update_failure_error_contains_update_resume_footer() {
+    let temp_dir = TempDir::new().unwrap();
+    common::setup_test_containerfiles(&temp_dir, &["base", "final"]);
+
+    let mut command = Commands::Update {
+        resume: false,
+        force_resume: false,
+        resume_from: None,
+        repo_sync: Some(false),
+        build_args: create_default_shared_build_args(),
+        rootfs_args: RootfsBuildArgs {
+            rootfs_base: None,
+            rootfs_stages: vec!["base".to_string(), "final".to_string()],
+        },
+        tag_args: create_default_rootfs_tag_args(),
+    };
+    set_stages_dir(&mut command, temp_dir.path().to_path_buf());
+    let cli = create_test_cli_with_command(command);
+
+    let mut mock_executor = MockCommandExecutor::new();
+    mock_executor
+        .expect_podman_images()
+        .returning(|_| Ok(create_success_output("localhost/test-builder:latest\n")));
+    let calls = Arc::new(Mutex::new(0));
+    let calls_stream = Arc::clone(&calls);
+    mock_executor
+        .expect_podman_build_streaming()
+        .times(2)
+        .returning(move |_| {
+            let mut count = calls_stream.lock().unwrap();
+            *count += 1;
+            if *count == 1 {
+                Ok(create_success_streaming())
+            } else {
+                Ok(create_failure_streaming("no space left on device"))
+            }
+        });
+
+    let app = TrellisApp::with_executor(cli, Arc::new(mock_executor)).unwrap();
+    let error = app.run().unwrap_err().to_string();
+
+    assert!(
+        error.contains(
+            "Build failed during stage final. Once the issue is resolved, resume build with 'trls update --resume-from base'."
+        ),
+        "{error}"
     );
 }

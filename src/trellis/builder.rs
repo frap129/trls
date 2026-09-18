@@ -17,6 +17,26 @@ pub enum BuildType {
     Rootfs,
 }
 
+/// Appends recovery guidance after an error's `Display` text while keeping the
+/// original error reachable as its source, so anyhow cause chains survive.
+#[derive(Debug)]
+struct BuildFailureWithFooter {
+    error: anyhow::Error,
+    footer: String,
+}
+
+impl std::fmt::Display for BuildFailureWithFooter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}\n{}", self.error, self.footer)
+    }
+}
+
+impl std::error::Error for BuildFailureWithFooter {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.error.as_ref())
+    }
+}
+
 /// Builder for constructing podman commands with type safety.
 pub struct PodmanCommandBuilder {
     args: Vec<String>,
@@ -230,18 +250,62 @@ impl<'a> ContainerBuilder<'a> {
             let args1 = build_args.clone();
             let args2 = build_args;
 
-            execute_with_dispatch(
+            if let Err(e) = execute_with_dispatch(
                 self.config.quiet,
                 "podman build",
                 &context_msg,
                 move || executor1.podman_build(&args1),
                 move || executor2.podman_build_streaming(&args2),
-            )?;
+            ) {
+                return Err(BuildFailureWithFooter {
+                    error: e,
+                    footer: self.recovery_footer(build_type, build_stages, i),
+                }
+                .into());
+            }
 
             last_stage = tag;
         }
 
         Ok(())
+    }
+
+    /// Recovery guidance appended after a failed stage build.
+    ///
+    /// The failed stage and last successful stage are read from
+    /// `build_stages` via `failed_index`; stage names are the config-list
+    /// entries (`--resume-from` accepts the same names).
+    fn recovery_footer(
+        &self,
+        build_type: BuildType,
+        build_stages: &[String],
+        failed_index: usize,
+    ) -> String {
+        let failed_stage = &build_stages[failed_index];
+        match build_type {
+            BuildType::Builder => format!(
+                "Builder build failed during stage {failed_stage}. Once the issue is resolved, re-run 'trls build-builder'."
+            ),
+            BuildType::Rootfs => {
+                let verb = if self.config.update_command {
+                    "update"
+                } else {
+                    "build"
+                };
+                let last_successful = failed_index.checked_sub(1).map(|p| build_stages[p].as_str());
+                match last_successful {
+                    Some(last) => format!(
+                        "Build failed during stage {failed_stage}. Once the issue is resolved, resume build with 'trls {verb} --resume-from {last}'."
+                    ),
+                    None if self.config.resume => format!(
+                        "Build failed during stage {failed_stage}. Once the issue is resolved, resume build with 'trls {verb} --resume'."
+                    ),
+                    None => format!(
+                        "Build failed during stage {failed_stage}. Once the issue is resolved, re-run 'trls {verb}'."
+                    ),
+                }
+            }
+        }
     }
 
     /// Adds rootfs-specific configuration to the podman command builder.

@@ -158,6 +158,7 @@ impl TrellisApp {
                 repo_sync,
                 ..
             } => {
+                config.update_command = true;
                 config.resume = *resume;
                 config.force_resume = *force_resume;
                 config.resume_from = resume_from.clone();
